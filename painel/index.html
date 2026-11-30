@@ -126,6 +126,7 @@
       <button type="button" data-aba="historico">Histórico</button>
       <button type="button" data-aba="cupons">Cupons</button>
       <button type="button" data-aba="esgotados">Esgotados <span class="p-contagem p-contagem-alerta" data-contagem-esgotados hidden></span></button>
+      <button type="button" data-aba="caixa">Caixa</button>
     </nav>
 
     <main class="p-main">
@@ -234,6 +235,65 @@
         <div class="p-itens" data-lista-esgotados="acompanhamentos"></div>
       </section>
 
+      <!-- CAIXA E GASTOS -->
+      <section data-secao="caixa" hidden>
+        <div class="p-cx">
+          <div class="p-cx-resumo">
+            <!-- dinheiro em caixa -->
+            <section class="p-saldo" aria-labelledby="titulo-saldo">
+              <div class="p-saldo-topo">
+                <h2 class="p-saldo-titulo" id="titulo-saldo">Em caixa</h2>
+                <button type="button" class="p-mini" data-acertar-caixa hidden>Acertar</button>
+              </div>
+              <p class="p-saldo-valor" data-caixa-valor>…</p>
+              <details class="p-saldo-conta" data-caixa-detalhe hidden>
+                <summary>Ver a conta</summary>
+                <dl data-caixa-conta></dl>
+              </details>
+              <form class="p-saldo-comecar" data-form-comecar hidden novalidate>
+                <p>Contem o dinheiro da Ganath de hoje (o Pix na conta, o dinheiro e o que está na maquininha) e anotem aqui. Depois, o painel soma as vendas e desconta os gastos sozinho.</p>
+                <div class="p-saldo-linha">
+                  <label class="p-campo">
+                    <span>Quanto tem hoje</span>
+                    <input name="valor" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" required>
+                  </label>
+                  <button type="submit" class="p-btn p-btn-ouro">Começar o caixa</button>
+                </div>
+                <p class="p-erro" data-erro-comecar role="alert"></p>
+              </form>
+            </section>
+
+            <!-- fechamento do mês -->
+            <section class="p-fechamento" aria-labelledby="titulo-mes">
+              <div class="p-mes">
+                <button type="button" class="p-mes-seta" data-mes="-1" aria-label="Mês anterior">‹</button>
+                <h2 class="p-mes-nome" id="titulo-mes" data-mes-nome aria-live="polite"></h2>
+                <button type="button" class="p-mes-seta" data-mes="1" aria-label="Próximo mês">›</button>
+              </div>
+              <div data-recibo></div>
+              <p class="p-desde" data-desde-comeco hidden></p>
+            </section>
+          </div>
+
+          <!-- para onde foi o dinheiro -->
+          <section class="p-destino" data-destino hidden aria-labelledby="titulo-destino">
+            <h3 class="p-cx-subtitulo" id="titulo-destino">Para onde foi o dinheiro</h3>
+            <ol class="p-destino-lista" data-destino-lista></ol>
+          </section>
+
+          <!-- gastos do mês -->
+          <section class="p-cx-gastos" aria-labelledby="titulo-gastos">
+            <div class="p-cx-gastos-topo">
+              <h2 class="p-cx-titulo" id="titulo-gastos" data-titulo-gastos>Gastos</h2>
+              <button type="button" class="p-btn p-btn-ouro p-anotar" data-novo-gasto>Anotar gasto</button>
+            </div>
+            <div data-lista-gastos>
+              <p class="p-vazio">Carregando…</p>
+            </div>
+          </section>
+        </div>
+      </section>
+
       <footer class="p-rodape-seg">
         <span>Perdeu um celular ou desconfia de alguém?</span>
         <button type="button" class="p-link p-perigo" data-sair-todos>Desconectar todos os aparelhos</button>
@@ -242,6 +302,75 @@
   </div>
 
   <div class="p-toast" data-toast role="status" aria-live="polite" hidden></div>
+
+  <!-- CAIXA: anotar gasto -->
+  <dialog class="p-folha" data-dialogo-gasto aria-labelledby="titulo-novo-gasto">
+    <form class="p-folha-form" data-form-gasto novalidate>
+      <div class="p-folha-topo">
+        <h2 id="titulo-novo-gasto">Anotar gasto</h2>
+        <button type="button" class="p-folha-fechar" data-fechar-dialogo aria-label="Fechar">×</button>
+      </div>
+      <div class="p-campo p-produto">
+        <label for="campo-produto">O que foi comprado</label>
+        <input id="campo-produto" name="produto" maxlength="80" autocomplete="off" autocapitalize="sentences" placeholder="Ex.: Açaí 5 L" required
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugestoes-produto">
+        <ul class="p-sugestoes" id="sugestoes-produto" role="listbox" aria-label="Produtos já comprados" data-sugestoes hidden></ul>
+        <p class="p-dica-ultima" data-dica-ultima aria-live="polite" hidden></p>
+      </div>
+      <div class="p-folha-dupla">
+        <label class="p-campo">
+          <span>Quantidade <em>(opcional)</em></span>
+          <input name="quantidade" inputmode="decimal" maxlength="10" autocomplete="off" placeholder="Ex.: 3">
+        </label>
+        <label class="p-campo">
+          <span>Medida</span>
+          <select name="medida" data-medidas></select>
+        </label>
+      </div>
+      <div class="p-folha-dupla">
+        <label class="p-campo">
+          <span>Quanto custou</span>
+          <input name="valor" inputmode="decimal" autocomplete="off" placeholder="R$" required>
+        </label>
+        <label class="p-campo">
+          <span>Dia da compra</span>
+          <input name="dia" type="date" required>
+        </label>
+      </div>
+      <fieldset class="p-campo p-pago">
+        <legend>Pago com</legend>
+        <div class="p-pago-opcoes">
+          <label class="p-pago-opcao">
+            <input type="radio" name="pago_com" value="caixa" checked>
+            <span><strong>Dinheiro do caixa</strong><small>Sai do caixa</small></span>
+          </label>
+          <label class="p-pago-opcao">
+            <input type="radio" name="pago_com" value="bolso">
+            <span><strong>Do nosso bolso</strong><small>Não mexe no caixa</small></span>
+          </label>
+        </div>
+      </fieldset>
+      <p class="p-erro" data-erro-gasto role="alert"></p>
+      <button type="submit" class="p-btn p-btn-ouro p-btn-largo">Salvar gasto</button>
+    </form>
+  </dialog>
+
+  <!-- CAIXA: acertar -->
+  <dialog class="p-folha p-folha-pequena" data-dialogo-acerto aria-labelledby="titulo-acerto">
+    <form class="p-folha-form" data-form-acerto novalidate>
+      <div class="p-folha-topo">
+        <h2 id="titulo-acerto">Acertar caixa</h2>
+        <button type="button" class="p-folha-fechar" data-fechar-dialogo aria-label="Fechar">×</button>
+      </div>
+      <p class="p-folha-texto">Contem o dinheiro da Ganath agora (o Pix na conta, o dinheiro e o que está na maquininha). O painel passa a contar a partir desse valor. Antes, anotem os gastos que faltam.</p>
+      <label class="p-campo">
+        <span>Quanto tem no caixa agora</span>
+        <input name="valor" inputmode="decimal" autocomplete="off" placeholder="R$" required>
+      </label>
+      <p class="p-erro" data-erro-acerto role="alert"></p>
+      <button type="submit" class="p-btn p-btn-ouro p-btn-largo">Salvar valor</button>
+    </form>
+  </dialog>
 
   <script src="/js/config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>

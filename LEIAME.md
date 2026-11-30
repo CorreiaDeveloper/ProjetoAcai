@@ -67,6 +67,13 @@ Endereço: **https://ganath.vercel.app/painel/** (no computador e no celular, co
 - **Esgotados:** a aba mostra todas as frutas e complementos. Toque no que acabou: fica vermelho, "Esgotado", e some do site em até 30 segundos (na hora para quem abre a sacola). Toque de novo quando chegar. "Chegou tudo" volta tudo de uma vez.
   - O número vermelho na aba lembra quantos itens estão fora.
   - Ao abrir a loja, o painel lembra o que ainda está marcado como esgotado.
+- **Caixa:** é onde vocês anotam as compras e veem se estão no azul ou no vermelho.
+  - **Em caixa:** na primeira vez, contem o dinheiro da Ganath (Pix na conta, dinheiro e o que está na maquininha) e toquem em "Começar o caixa". Depois disso, o painel soma sozinho os pedidos **entregues** (já sem a taxa da maquininha) e tira os gastos pagos com o dinheiro do caixa. "Ver a conta" mostra de onde veio o valor.
+  - **Acertar:** se o valor contado não bater com o do painel, ou se vocês tirarem dinheiro do caixa, contem de novo e salvem o valor certo. Antes de acertar, anotem os gastos que faltam.
+  - **Anotar gasto** (no celular, o botão fica fixo no rodapé): o que foi comprado, quantidade (opcional) e medida (unidades, kg, gramas, litros, ml, caixas, pacotes, potes, bandejas, latas, dúzias, kits, rolos ou fardos), quanto custou, dia e se foi pago com o **dinheiro do caixa** ou **do nosso bolso**. Para um produto já comprado, a medida da última compra vem marcada. O que vem do bolso entra no resultado do mês, mas não mexe no caixa. Ao digitar o produto, o painel sugere os que vocês já compraram (com o valor da última compra). Tocando na sugestão, o nome se completa e a quantidade e o valor da última vez aparecem como dica.
+  - **Fechamento do mês:** o cupom mostra vendas, taxa da maquininha e gastos, e no fim o resultado (verde quando sobra, vermelho quando falta). As setas ‹ › trocam o mês. Quando já houver mais de um mês, aparece também quanto a Ganath está desde a abertura.
+  - **Para onde foi o dinheiro:** os 5 produtos que mais pesaram no mês, com a porcentagem de cada um.
+  - **Gastos do mês:** separados por dia. No computador, ficam numa tabela (produto, quantidade, pago com, valor) da altura da tela, que rola por dentro. Em monitor largo, a tela mostra três colunas lado a lado. Toque num gasto para ver os detalhes e o botão "Apagar gasto". Errou? Apague e anote de novo. O acerto do caixa não se apaga, fica guardado o histórico.
 - **No celular:** "Adicionar à tela inicial" cria o ícone "Painel". O botão "Manter tela acesa" evita que a tela apague na bancada.
 
 Os pedidos ficam no **Supabase** (plano grátis). O WhatsApp continua sendo o caminho principal: se o banco cair, o pedido chega pelo WhatsApp do mesmo jeito.

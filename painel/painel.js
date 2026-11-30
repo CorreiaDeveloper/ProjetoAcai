@@ -428,6 +428,9 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "pedidos" }, agendarRecarga)
       // se o outro aparelho abrir/fechar a loja, este atualiza na hora
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "loja" }, () => carregarLoja())
+      // gasto cadastrado ou caixa acertado no outro aparelho
+      .on("postgres_changes", { event: "*", schema: "public", table: "gastos" }, () => abaAtual === "caixa" && agendarCaixa())
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "caixa_acertos" }, () => abaAtual === "caixa" && agendarCaixa())
       .subscribe((status) => {
         tempoReal = status === "SUBSCRIBED";
         atualizarConexao();
@@ -459,6 +462,8 @@
     historicoAbertos.clear();
     loja = null;
     pendentes.clear();
+    caixaDados = null;
+    $$("dialog[open]").forEach((d) => d.close());
   }
 
   let timerRecarga;
@@ -495,6 +500,7 @@
       renderFila();
       if (chegaram.length) alertarNovos(chegaram);
       if (abaAtual === "historico") carregarHistorico();
+      if (abaAtual === "caixa") agendarCaixa();
     } catch {
       falhou = true;
     } finally {
@@ -847,13 +853,31 @@
 
   /* ---------- abas ---------- */
   let abaAtual = "fila";
+  // Celular estreito: a aba escolhida não fica escondida no fim da barra (rola só a barra, não a página).
+  function mostrarAbaNaBarra() {
+    const botaoAba = $(`[data-aba="${abaAtual}"]`);
+    const barra = botaoAba?.parentElement;
+    if (!barra || barra.scrollWidth <= barra.clientWidth) return;
+    const b = botaoAba.getBoundingClientRect();
+    const n = barra.getBoundingClientRect();
+    if (b.right > n.right) barra.scrollLeft += b.right - n.right + 8;
+    else if (b.left < n.left) barra.scrollLeft -= n.left - b.left + 8;
+  }
+  // A fonte e os números (pedidos novos, esgotados) mudam a largura das abas depois.
+  if ("ResizeObserver" in window) {
+    const observador = new ResizeObserver(() => mostrarAbaNaBarra());
+    $$("[data-aba]").forEach((b) => observador.observe(b));
+  }
+
   function abrirAba(nome) {
-    if (!["fila", "historico", "cupons", "esgotados"].includes(nome)) nome = "fila";
+    if (!["fila", "historico", "cupons", "esgotados", "caixa"].includes(nome)) nome = "fila";
     abaAtual = nome;
     $$("[data-aba]").forEach((b) => (b.dataset.aba === nome ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
     $$("[data-secao]").forEach((s) => (s.hidden = s.dataset.secao !== nome));
+    mostrarAbaNaBarra();
     guardar("ganath-painel:aba", nome);
     if (nome === "historico" && rodando) carregarHistorico();
+    if (nome === "caixa" && rodando) carregarCaixa();
   }
   $$("[data-aba]").forEach((b) => b.addEventListener("click", () => abrirAba(b.dataset.aba)));
 
@@ -1263,16 +1287,18 @@
   /* ---------- planilha: TODOS os pedidos, desde o primeiro, num arquivo que abre no Excel ---------- */
   const fmtDataBR = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
 
-  async function buscarTodosPedidos() {
-    const lote = 1000; // o banco entrega no máximo 1000 por vez
+  // Todas as linhas de uma tabela (o banco entrega no máximo 1000 por vez).
+  async function buscarTudo(tabela, colunas = "*") {
+    const lote = 1000;
     const todos = [];
     for (let de = 0; ; de += lote) {
-      const { data, error } = await sb.from("pedidos").select("*").order("id", { ascending: true }).range(de, de + lote - 1);
+      const { data, error } = await sb.from(tabela).select(colunas).order("id", { ascending: true }).range(de, de + lote - 1);
       if (error) throw error;
       todos.push(...data);
       if (data.length < lote) return todos;
     }
   }
+  const buscarTodosPedidos = () => buscarTudo("pedidos");
 
   // Texto numa célula. Quebra de linha (ex.: na observação) vira " / ", para cada pedido
   // ficar numa linha só. O que o cliente digitou e começa com = + - @ vai como texto,
@@ -1362,6 +1388,606 @@
     }
   }
   $("[data-baixar-planilha]").addEventListener("click", baixarPlanilha);
+
+  /* ============================================================
+     CAIXA E GASTOS
+     - Fechamento do mês = vendas do mês (sem cancelados) − taxa da maquininha − gastos do mês.
+     - Em caixa = último valor contado (acerto) + pedidos ENTREGUES depois dele (sem a taxa)
+                  − gastos "do caixa" anotados depois dele.
+     ============================================================ */
+  let caixaDados = null; // { pedidos, gastos, acerto }
+  let mesVisto = null; // "aaaa-mm"
+  let carregandoCaixa = false;
+  let caixaDeNovo = false;
+  let timerCaixa;
+
+  const centavos = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const dinheiroSinal = (v) => (centavos(v) < 0 ? `− ${dinheiro(-centavos(v))}` : dinheiro(centavos(v)));
+  const fmtNumero = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const valorRecibo = (v) => fmtNumero.format(centavos(v));
+  const mesDe = (iso) => dataSP(new Date(iso)).slice(0, 7);
+  const meioDia = (dia) => `${dia}T12:00:00-03:00`; // "2026-11-30" → meio-dia em SP (não cai no dia anterior)
+  function somarMes(chave, n) {
+    const [a, m] = chave.split("-").map(Number);
+    const d = new Date(Date.UTC(a, m - 1 + n, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+  const fmtMes = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
+  const fmtSoMes = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" });
+  const fmtDiaLongo = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "numeric", month: "long" });
+  const maiuscula = (t) => t.replace(/^./, (c) => c.toUpperCase());
+  const dataDoMes = (chave) => new Date(`${chave}-15T12:00:00Z`);
+  const nomeMes = (chave) => maiuscula(fmtMes.format(dataDoMes(chave)));
+  const soMes = (chave) => fmtSoMes.format(dataDoMes(chave));
+  const diaLongo = (dia) => maiuscula(fmtDiaLongo.format(new Date(meioDia(dia))));
+  const diaCurto = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+  const liquidoPedido = (p) => Number(p.total || 0) - taxaDe(p);
+  const somar = (lista, f) => centavos(lista.reduce((s, x) => s + f(x), 0));
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  // "Açaí 5 L" e "acai 5 l" são o mesmo produto
+  const chaveProduto = (nome) =>
+    String(nome || "")
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/\s+/g, " ");
+  const gastosRecentes = () => (caixaDados?.gastos || []).slice().sort((a, b) => b.id - a.id);
+  function ultimaCompra(nome) {
+    const k = chaveProduto(nome);
+    return k ? gastosRecentes().find((g) => chaveProduto(g.produto) === k) : null;
+  }
+
+  function agendarCaixa() {
+    clearTimeout(timerCaixa);
+    timerCaixa = setTimeout(carregarCaixa, 300);
+  }
+
+  async function carregarCaixa() {
+    if (carregandoCaixa) {
+      caixaDeNovo = true;
+      return;
+    }
+    carregandoCaixa = true;
+    try {
+      const [todosPedidos, gastos, acertos] = await Promise.all([
+        buscarTudo("pedidos", "id, status, total, pagamento, criado_em, atualizado_em"),
+        buscarTudo("gastos"),
+        sb
+          .from("caixa_acertos")
+          .select("*")
+          .order("id", { ascending: false })
+          .limit(1)
+          .then(({ data, error }) => {
+            if (error) throw error;
+            return data;
+          }),
+      ]);
+      caixaDados = { pedidos: todosPedidos, gastos, acerto: acertos[0] || null };
+      renderCaixa();
+    } catch {
+      if (!caixaDados) {
+        $("[data-caixa-valor]").textContent = "—";
+        $("[data-lista-gastos]").innerHTML = `<p class="p-vazio">Não deu para carregar o caixa. Confira a internet e abra a aba de novo.</p>`;
+      }
+    } finally {
+      carregandoCaixa = false;
+      if (caixaDeNovo) {
+        caixaDeNovo = false;
+        carregarCaixa();
+      }
+    }
+  }
+
+  function renderCaixa() {
+    if (!caixaDados) return;
+    const { pedidos: todos, gastos, acerto } = caixaDados;
+    const hoje = dataSP(new Date());
+    const mesAtual = hoje.slice(0, 7);
+    const validos = todos.filter((p) => p.status !== "cancelado");
+
+    renderSaldo(todos, gastos, acerto);
+
+    // meses: do primeiro registro até o mês atual
+    const primeiro = [mesAtual, ...validos.map((p) => mesDe(p.criado_em)), ...gastos.map((g) => g.dia.slice(0, 7))].sort()[0];
+    if (!mesVisto || mesVisto > mesAtual) mesVisto = mesAtual;
+    if (mesVisto < primeiro) mesVisto = primeiro;
+    $("[data-mes-nome]").textContent = nomeMes(mesVisto);
+    $('[data-mes="-1"]').disabled = mesVisto <= primeiro;
+    $('[data-mes="1"]').disabled = mesVisto >= mesAtual;
+
+    const pedMes = validos.filter((p) => mesDe(p.criado_em) === mesVisto);
+    const gasMes = gastos.filter((g) => g.dia.slice(0, 7) === mesVisto);
+    renderRecibo(pedMes, gasMes, mesVisto === mesAtual ? hoje : null);
+
+    // desde a abertura: só aparece quando já existe mais de um mês
+    const desde = $("[data-desde-comeco]");
+    desde.hidden = primeiro === mesAtual;
+    if (!desde.hidden) {
+      const geral = centavos(somar(validos, liquidoPedido) - somar(gastos, (g) => Number(g.valor)));
+      desde.innerHTML = `Desde a abertura, a Ganath está com <strong class="${geral < 0 ? "negativo" : geral > 0 ? "positivo" : ""}">${dinheiroSinal(geral)}</strong>${
+        geral < 0 ? " (ainda pagando o que foi investido)" : ""
+      }.`;
+    }
+
+    renderDestino(gasMes);
+    renderListaGastos(gasMes);
+    renderSugestoes();
+  }
+
+  function renderSaldo(todos, gastos, acerto) {
+    const valor = $("[data-caixa-valor]");
+    const detalhe = $("[data-caixa-detalhe]");
+    const comecar = $("[data-form-comecar]");
+    const acertar = $("[data-acertar-caixa]");
+    if (!acerto) {
+      valor.textContent = "Ainda não começou";
+      valor.className = "p-saldo-valor p-saldo-vazio";
+      detalhe.hidden = true;
+      acertar.hidden = true;
+      comecar.hidden = false;
+      return;
+    }
+    const desde = new Date(acerto.criado_em).getTime();
+    const entregues = todos.filter((p) => p.status === "entregue" && new Date(p.atualizado_em).getTime() > desde);
+    const doCaixa = gastos.filter((g) => g.pago_com === "caixa" && new Date(g.criado_em).getTime() > desde);
+    const entrou = somar(entregues, liquidoPedido);
+    const saiu = somar(doCaixa, (g) => Number(g.valor));
+    const agora = centavos(Number(acerto.valor) + entrou - saiu);
+    valor.textContent = dinheiroSinal(agora);
+    valor.className = `p-saldo-valor${agora < 0 ? " negativo" : ""}`;
+    comecar.hidden = true;
+    acertar.hidden = false;
+    detalhe.hidden = false;
+    $("[data-caixa-conta]").innerHTML = `
+      <div><dt>Contado em ${diaSP(acerto.criado_em)}, ${horaSP(acerto.criado_em)}</dt><dd>${dinheiro(acerto.valor)}</dd></div>
+      <div><dt>${plural(entregues.length, "pedido entregue", "pedidos entregues")} depois</dt><dd class="p-entrou">+ ${dinheiro(entrou)}</dd></div>
+      <div><dt>${plural(doCaixa.length, "gasto pago", "gastos pagos")} com o caixa depois</dt><dd class="p-saiu">− ${dinheiro(saiu)}</dd></div>`;
+  }
+
+  // O fechamento do mês, impresso como o cupom de um caixa.
+  function renderRecibo(pedMes, gasMes, ateHoje) {
+    const vendas = somar(pedMes, (p) => Number(p.total || 0));
+    const taxas = somar(pedMes, taxaDe);
+    const gasto = somar(gasMes, (g) => Number(g.valor));
+    const resultado = centavos(vendas - taxas - gasto);
+    const estado = resultado < 0 ? "negativo" : resultado > 0 ? "positivo" : "";
+    const frase =
+      resultado < 0
+        ? `Faltaram ${dinheiro(-resultado)} para empatar.`
+        : resultado > 0
+          ? `Sobraram ${dinheiro(resultado)}.`
+          : pedMes.length || gasMes.length
+            ? "Empatou."
+            : "Nada anotado neste mês.";
+    $("[data-recibo]").innerHTML = `
+      <article class="p-recibo" aria-label="Fechamento de ${soMes(mesVisto)}">
+        <p class="p-recibo-titulo">Fechamento de ${soMes(mesVisto)}</p>
+        <p class="p-recibo-sub">${ateHoje ? `parcial, até ${diaCurto(ateHoje)}` : "mês completo"}</p>
+        <dl class="p-recibo-linhas">
+          <div><dt>Vendas <small>${plural(pedMes.length, "pedido", "pedidos")}</small></dt><dd>${valorRecibo(vendas)}</dd></div>
+          ${taxas > 0 ? `<div><dt>Taxa da maquininha</dt><dd>− ${valorRecibo(taxas)}</dd></div>` : ""}
+          <div><dt>Gastos <small>${plural(gasMes.length, "item", "itens")}</small></dt><dd>− ${valorRecibo(gasto)}</dd></div>
+        </dl>
+        <div class="p-recibo-total ${estado}"><span>Resultado</span><strong>${dinheiroSinal(resultado)}</strong></div>
+        <p class="p-recibo-frase">${frase}</p>
+      </article>`;
+  }
+
+  // Os produtos que mais pesaram no mês.
+  function renderDestino(gasMes) {
+    const bloco = $("[data-destino]");
+    bloco.hidden = !gasMes.length;
+    if (!gasMes.length) return;
+    const grupos = new Map();
+    for (const g of gasMes.slice().sort((a, b) => b.id - a.id)) {
+      const k = chaveProduto(g.produto);
+      const grupo = grupos.get(k) || { nome: g.produto.trim(), valor: 0 };
+      grupo.valor += Number(g.valor);
+      grupos.set(k, grupo);
+    }
+    const total = somar(gasMes, (g) => Number(g.valor)) || 1;
+    const ordem = [...grupos.values()].sort((a, b) => b.valor - a.valor);
+    const topo = ordem.slice(0, 5);
+    const resto = ordem.slice(5);
+    const maior = topo[0].valor || 1;
+    const linha = (nome, valor, classe = "") => `
+      <li class="${classe}">
+        <span class="p-destino-nome">${esc(nome)}</span>
+        <span class="p-destino-valor">${dinheiro(valor)}<small>${Math.round((valor / total) * 100)}%</small></span>
+        <span class="p-destino-barra" style="--p: ${Math.min(100, Math.max(2, (valor / maior) * 100)).toFixed(1)}%" aria-hidden="true"></span>
+      </li>`;
+    $("[data-destino-lista]").innerHTML =
+      topo.map((g) => linha(g.nome, g.valor)).join("") +
+      (resto.length ? linha(`Outros ${plural(resto.length, "produto", "produtos")}`, resto.reduce((s, g) => s + g.valor, 0), "p-destino-outros") : "");
+  }
+
+  function renderListaGastos(gasMes) {
+    $("[data-titulo-gastos]").textContent = `Gastos de ${soMes(mesVisto)}`;
+    const lista = $("[data-lista-gastos]");
+    if (!gasMes.length) {
+      lista.innerHTML = `<p class="p-cx-vazio">Nenhum gasto anotado em ${soMes(mesVisto)}. Quando comprarem algo, toquem em “Anotar gasto”.</p>`;
+      return;
+    }
+    const abertos = new Set($$("details[data-gasto][open]", lista).map((d) => d.dataset.gasto));
+    const porDia = new Map();
+    for (const g of gasMes.slice().sort((a, b) => (a.dia === b.dia ? b.id - a.id : a.dia < b.dia ? 1 : -1))) {
+      if (!porDia.has(g.dia)) porDia.set(g.dia, []);
+      porDia.get(g.dia).push(g);
+    }
+    // cabeçalho das colunas (só aparece quando a lista vira tabela, em tela larga)
+    const cabeca = `<div class="p-gastos-cabeca" aria-hidden="true"><span>Produto</span><span>Quantidade</span><span>Pago com</span><span>Valor</span></div>`;
+    lista.innerHTML = cabeca + [...porDia]
+      .map(([dia, itens]) => {
+        // celular, dia com muitas compras: mostra as primeiras e o resto num toque
+        // (no computador a lista rola dentro do próprio painel)
+        const cheio = !telaLarga.matches && itens.length > DIA_VISIVEIS + 2 && !diasAbertos.has(dia);
+        const visiveis = cheio ? itens.slice(0, DIA_VISIVEIS) : itens;
+        // o dia inteiro foi pago do bolso? diz uma vez só, no título
+        const tudoDoBolso = itens.length > 1 && itens.every((g) => g.pago_com === "bolso");
+        return `
+      <section class="p-dia" data-dia="${dia}" aria-label="${diaLongo(dia)}">
+        <h3 class="p-dia-titulo">
+          <span>${diaLongo(dia)}${tudoDoBolso ? ` <span class="p-bolso">tudo do bolso</span>` : ""}</span>
+          <span>${dinheiro(somar(itens, (g) => Number(g.valor)))}</span>
+        </h3>
+        <ul class="p-dia-lista">
+          ${visiveis.map((g) => htmlGasto(g, abertos.has(String(g.id)), !tudoDoBolso)).join("")}
+          ${cheio ? `<li><button type="button" class="p-dia-mais" data-dia-mais="${dia}">Mostrar os outros ${itens.length - DIA_VISIVEIS}</button></li>` : ""}
+        </ul>
+      </section>`;
+      })
+      .join("");
+  }
+  const DIA_VISIVEIS = 6;
+  const diasAbertos = new Set();
+  const telaLarga = window.matchMedia("(min-width: 1000px)");
+  telaLarga.addEventListener?.("change", () => caixaDados && renderCaixa());
+  // o painel de gastos termina no fim da tela: mede o topo fixo e a barra de abas
+  const topoFixo = $(".p-topo");
+  const barraAbas = $(".p-abas");
+  if (topoFixo && barraAbas && "ResizeObserver" in window) {
+    const medir = () => {
+      document.documentElement.style.setProperty("--topo-h", `${topoFixo.offsetHeight}px`);
+      document.documentElement.style.setProperty("--abas-h", `${barraAbas.offsetHeight}px`);
+    };
+    const observador = new ResizeObserver(medir);
+    observador.observe(topoFixo);
+    observador.observe(barraAbas);
+  }
+  $("[data-lista-gastos]").addEventListener("click", (e) => {
+    const mais = e.target.closest("[data-dia-mais]");
+    if (!mais) return;
+    const dia = mais.dataset.diaMais;
+    diasAbertos.add(dia);
+    renderCaixa();
+    // o foco vai para o primeiro item que apareceu
+    const secao = $$(".p-dia").find((s) => s.dataset.dia === dia);
+    secao?.querySelectorAll("details[data-gasto] summary")[DIA_VISIVEIS]?.focus({ preventScroll: true });
+  });
+
+  function htmlGasto(g, aberto, marcarBolso = true) {
+    const detalhes = [g.quantidade ? esc(g.quantidade) : "", marcarBolso && g.pago_com === "bolso" ? `<span class="p-bolso">do bolso</span>` : ""].filter(Boolean).join(", ");
+    return `
+      <li>
+        <details class="p-gasto" data-gasto="${g.id}"${aberto ? " open" : ""}>
+          <summary>
+            <span class="p-gasto-nome">${esc(g.produto)}${detalhes ? `<small>${detalhes}</small>` : ""}</span>
+            <span class="p-gasto-qtd">${g.quantidade ? esc(g.quantidade) : "—"}</span>
+            <span class="p-gasto-pago${g.pago_com === "bolso" ? " p-bolso" : ""}">${g.pago_com === "bolso" ? "Do bolso" : "Caixa"}</span>
+            <span class="p-gasto-valor">${dinheiro(g.valor)}</span>
+          </summary>
+          <div class="p-gasto-acoes">
+            <span>${g.pago_com === "bolso" ? "Pago do bolso" : "Pago com o dinheiro do caixa"}. Anotado em ${diaSP(g.criado_em)}.</span>
+            <button type="button" class="p-link p-perigo" data-apagar-gasto>Apagar gasto</button>
+          </div>
+        </details>
+      </li>`;
+  }
+
+  // Produtos já comprados, para sugerir enquanto digitam: os mais comprados primeiro
+  // (e, no empate, os mais recentes). Guarda a última compra de cada um.
+  let produtosConhecidos = [];
+  function renderSugestoes() {
+    const produtos = new Map();
+    gastosRecentes().forEach((g, ordem) => {
+      const chave = chaveProduto(g.produto);
+      if (!chave) return;
+      const p = produtos.get(chave) || { nome: g.produto.trim(), chave, vezes: 0, ordem, ultima: g };
+      p.vezes += 1;
+      produtos.set(chave, p);
+    });
+    produtosConhecidos = [...produtos.values()].sort((a, b) => b.vezes - a.vezes || a.ordem - b.ordem);
+    if (dialogoGasto.open) atualizarDicas();
+  }
+
+  /* ---------- ações ---------- */
+  // meses
+  $$("[data-mes]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (!mesVisto) return;
+      mesVisto = somarMes(mesVisto, Number(b.dataset.mes));
+      renderCaixa();
+    }),
+  );
+
+  // abrir uma linha mostra os detalhes; "Apagar gasto" fica lá dentro
+  $("[data-lista-gastos]").addEventListener("click", async (e) => {
+    const botao = e.target.closest("[data-apagar-gasto]");
+    if (!botao || !caixaDados) return;
+    const id = Number(botao.closest("[data-gasto]").dataset.gasto);
+    const g = caixaDados.gastos.find((x) => x.id === id);
+    if (!g || !confirm(`Apagar “${g.produto}” (${dinheiro(g.valor)})?`)) return;
+    botao.disabled = true;
+    const { error } = await sb.from("gastos").delete().eq("id", id);
+    if (error) {
+      botao.disabled = false;
+      toast("Não deu para apagar. Confira a internet e tente de novo.");
+      return;
+    }
+    caixaDados.gastos = caixaDados.gastos.filter((x) => x.id !== id);
+    renderCaixa();
+    toast(`${g.produto} apagado dos gastos.`);
+    agendarCaixa();
+  });
+
+  // folhas (dialog): fechar no ×, no Esc (nativo) ou tocando fora
+  const dialogoGasto = $("[data-dialogo-gasto]");
+  const dialogoAcerto = $("[data-dialogo-acerto]");
+  const ponteiroFino = window.matchMedia("(pointer: fine)");
+  function abrirFolha(dialogo, foco) {
+    if (!dialogo.open) dialogo.showModal();
+    // no celular, não abre o teclado sozinho (ele cobriria os atalhos)
+    if (foco && ponteiroFino.matches) foco.focus();
+  }
+  $$("[data-fechar-dialogo]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
+  $$("dialog.p-folha").forEach((d) =>
+    d.addEventListener("click", (e) => {
+      if (e.target === d) d.close();
+    }),
+  );
+
+  // anotar gasto
+  const formGasto = $("[data-form-gasto]");
+  /* ---------- medida da quantidade ----------
+     No banco fica um texto só ("3 potes", "1,5 kg"); o formulário separa o número da medida. */
+  const MEDIDAS = [
+    { id: "un", rotulo: "Unidades (un)", um: "un", varios: "un" },
+    { id: "kg", rotulo: "Quilos (kg)", um: "kg", varios: "kg" },
+    { id: "g", rotulo: "Gramas (g)", um: "g", varios: "g" },
+    { id: "L", rotulo: "Litros (L)", um: "L", varios: "L" },
+    { id: "ml", rotulo: "Mililitros (ml)", um: "ml", varios: "ml" },
+    { id: "caixa", rotulo: "Caixas", um: "caixa", varios: "caixas" },
+    { id: "pacote", rotulo: "Pacotes", um: "pacote", varios: "pacotes" },
+    { id: "pote", rotulo: "Potes", um: "pote", varios: "potes" },
+    { id: "bandeja", rotulo: "Bandejas", um: "bandeja", varios: "bandejas" },
+    { id: "lata", rotulo: "Latas", um: "lata", varios: "latas" },
+    { id: "duzia", rotulo: "Dúzias", um: "dúzia", varios: "dúzias" },
+    { id: "kit", rotulo: "Kits", um: "kit", varios: "kits" },
+    { id: "rolo", rotulo: "Rolos", um: "rolo", varios: "rolos" },
+    { id: "fardo", rotulo: "Fardos", um: "fardo", varios: "fardos" },
+  ];
+  const MEDIDA = Object.fromEntries(MEDIDAS.map((m) => [m.id, m]));
+  // "potes", "pote", "KG", "Dúzias"… → id da medida
+  const MEDIDA_POR_NOME = new Map(MEDIDAS.flatMap((m) => [m.id, m.um, m.varios].map((n) => [chaveProduto(n), m.id])));
+  const fmtQuantidade = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3, useGrouping: false });
+  const textoQuantidade = (n, medida) => {
+    const m = MEDIDA[medida] || MEDIDA.un;
+    return `${fmtQuantidade.format(n)} ${n === 1 ? m.um : m.varios}`;
+  };
+  // "3 potes" → { numero: 3, medida: "pote" }; texto antigo fora do padrão ("kit 250 un") → null
+  function lerQuantidade(texto) {
+    const achado = /^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(texto || "").trim());
+    if (!achado) return null;
+    const medida = MEDIDA_POR_NOME.get(chaveProduto(achado[2]) || "un");
+    return medida ? { numero: Number(achado[1].replace(",", ".")), medida } : null;
+  }
+  $("[data-medidas]").innerHTML = MEDIDAS.map((m) => `<option value="${m.id}">${m.rotulo}</option>`).join("");
+  let medidaEscolhida = false; // mexeram na medida? então ela não muda sozinha
+  formGasto.elements.medida.addEventListener("change", () => (medidaEscolhida = true));
+
+  // produto já comprado antes: mostra a última compra e já marca a mesma medida
+  function atualizarDicas() {
+    const f = formGasto.elements;
+    const ultima = ultimaCompra(f.produto.value);
+    const dica = $("[data-dica-ultima]");
+    dica.hidden = !ultima;
+    if (ultima) {
+      dica.textContent = `Última compra: ${ultima.quantidade ? `${ultima.quantidade}, ` : ""}${dinheiro(ultima.valor)} em ${diaCurto(ultima.dia)}.`;
+    }
+    const anterior = ultima?.quantidade ? lerQuantidade(ultima.quantidade) : null;
+    if (!medidaEscolhida) f.medida.value = anterior?.medida || "un";
+  }
+
+  /* ---------- sugestões enquanto digita o produto ---------- */
+  const campoProduto = formGasto.elements.produto;
+  const listaSugestoes = $("[data-sugestoes]");
+  let sugestoes = [];
+  let ativa = -1;
+  let escFechouLista = false;
+
+  function fecharSugestoes() {
+    listaSugestoes.hidden = true;
+    listaSugestoes.innerHTML = "";
+    campoProduto.setAttribute("aria-expanded", "false");
+    campoProduto.removeAttribute("aria-activedescendant");
+    sugestoes = [];
+    ativa = -1;
+  }
+  // destaca o pedaço digitado ("aca" em "Açaí 5 L"); as posições batem porque a busca só tira os acentos
+  function destacar(nome, inicio, tamanho) {
+    if (chaveProduto(nome).length !== nome.length) return esc(nome);
+    return `${esc(nome.slice(0, inicio))}<mark>${esc(nome.slice(inicio, inicio + tamanho))}</mark>${esc(nome.slice(inicio + tamanho))}`;
+  }
+  function mostrarSugestoes() {
+    const busca = chaveProduto(campoProduto.value);
+    if (!busca) return fecharSugestoes();
+    const achados = [];
+    for (const p of produtosConhecidos) {
+      const pos = p.chave.indexOf(busca);
+      if (pos < 0) continue;
+      // primeiro o que começa com o digitado, depois começo de palavra, depois no meio
+      achados.push({ p, pos, nivel: pos === 0 ? 0 : p.chave[pos - 1] === " " ? 1 : 2 });
+    }
+    achados.sort((a, b) => a.nivel - b.nivel);
+    sugestoes = achados.slice(0, 6);
+    // nada parecido, ou o nome já está completo: não há o que sugerir
+    if (!sugestoes.length || (sugestoes.length === 1 && sugestoes[0].p.chave === busca)) return fecharSugestoes();
+    listaSugestoes.innerHTML = sugestoes
+      .map(
+        ({ p, pos }, i) => `
+        <li class="p-sugestao" id="sugestao-${i}" role="option" aria-selected="false" data-i="${i}">
+          <span>${destacar(p.nome, pos, busca.length)}</span>
+          <small>${p.ultima.quantidade ? `${esc(p.ultima.quantidade)}, ` : ""}${dinheiro(p.ultima.valor)}</small>
+        </li>`,
+      )
+      .join("");
+    ativa = -1;
+    listaSugestoes.hidden = false;
+    campoProduto.setAttribute("aria-expanded", "true");
+    campoProduto.removeAttribute("aria-activedescendant");
+  }
+  function marcarAtiva(i) {
+    ativa = i;
+    $$(".p-sugestao", listaSugestoes).forEach((li, n) => li.setAttribute("aria-selected", String(n === i)));
+    campoProduto.setAttribute("aria-activedescendant", `sugestao-${i}`);
+    $(`#sugestao-${i}`)?.scrollIntoView({ block: "nearest" });
+  }
+  function escolherSugestao(i) {
+    const s = sugestoes[i];
+    if (!s) return;
+    campoProduto.value = s.p.nome;
+    fecharSugestoes();
+    atualizarDicas();
+    formGasto.elements.quantidade.focus();
+  }
+  campoProduto.addEventListener("input", () => {
+    atualizarDicas();
+    mostrarSugestoes();
+  });
+  campoProduto.addEventListener("keydown", (e) => {
+    if (listaSugestoes.hidden) {
+      if (e.key === "ArrowDown" && campoProduto.value.trim()) {
+        e.preventDefault();
+        mostrarSugestoes();
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      marcarAtiva((ativa + 1) % sugestoes.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      marcarAtiva(ativa <= 0 ? sugestoes.length - 1 : ativa - 1);
+    } else if (e.key === "Enter" && ativa >= 0) {
+      // Enter só completa quando uma sugestão foi escolhida nas setas; senão, salva o nome novo
+      e.preventDefault();
+      escolherSugestao(ativa);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      escFechouLista = true;
+      setTimeout(() => (escFechouLista = false), 0);
+      fecharSugestoes();
+    }
+  });
+  // Esc com a lista aberta fecha só a lista, não a folha
+  dialogoGasto.addEventListener("cancel", (e) => {
+    if (escFechouLista) e.preventDefault();
+  });
+  // tocar numa sugestão não tira o foco do campo antes da hora
+  listaSugestoes.addEventListener("pointerdown", (e) => e.preventDefault());
+  listaSugestoes.addEventListener("click", (e) => {
+    const li = e.target.closest("[data-i]");
+    if (li) escolherSugestao(Number(li.dataset.i));
+  });
+  campoProduto.addEventListener("blur", () => setTimeout(fecharSugestoes, 150));
+
+  $("[data-novo-gasto]").addEventListener("click", () => {
+    formGasto.reset();
+    fecharSugestoes();
+    medidaEscolhida = false;
+    const hoje = dataSP(new Date());
+    formGasto.elements.dia.value = hoje;
+    formGasto.elements.dia.max = hoje;
+    $("[data-erro-gasto]").textContent = "";
+    atualizarDicas();
+    formGasto.scrollTop = 0;
+    abrirFolha(dialogoGasto, campoProduto);
+  });
+  formGasto.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = formGasto.elements;
+    const erro = $("[data-erro-gasto]");
+    const falha = (texto, campo) => {
+      erro.textContent = texto;
+      campo?.focus();
+    };
+    const produto = f.produto.value.trim().replace(/\s+/g, " ");
+    const qtdDigitada = f.quantidade.value.trim();
+    const qtd = qtdDigitada ? numero(qtdDigitada) : null;
+    const valor = numero(f.valor.value);
+    const dia = f.dia.value;
+    const pagoCom = f.pago_com.value === "bolso" ? "bolso" : "caixa";
+    const hoje = dataSP(new Date());
+    if (!produto) return falha("Escreva o que foi comprado.", f.produto);
+    if (qtd !== null && (!(qtd > 0) || qtd >= 100000)) return falha("A quantidade é só o número. Ex.: 3 ou 1,5", f.quantidade);
+    const quantidade = qtd === null ? null : textoQuantidade(qtd, f.medida.value);
+    if (!(valor > 0) || valor >= 100000) return falha("Digite quanto custou, em reais. Ex.: 79,99", f.valor);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia < "2025-01-01") return falha("Escolha o dia da compra.", f.dia);
+    if (dia > hoje) return falha("O dia da compra não pode ser depois de hoje.", f.dia);
+
+    erro.textContent = "";
+    const botao = $("button[type=submit]", formGasto);
+    botao.disabled = true;
+    const { error } = await sb.from("gastos").insert({ dia, produto, quantidade, valor: centavos(valor), pago_com: pagoCom });
+    botao.disabled = false;
+    if (error) return falha("Não deu para salvar. Confira a internet e tente de novo.", f.produto);
+    dialogoGasto.close();
+    mesVisto = dia.slice(0, 7); // mostra o mês em que o gasto entrou
+    const outroMes = mesVisto === hoje.slice(0, 7) ? "" : ` em ${soMes(mesVisto)}`;
+    toast(`Gasto salvo${outroMes}: ${produto}, ${dinheiro(valor)}.`);
+    carregarCaixa();
+  });
+
+  // começar o caixa (primeira vez) e acertar (depois)
+  const formComecar = $("[data-form-comecar]");
+  const formAcerto = $("[data-form-acerto]");
+  async function salvarAcerto(form, erro, comecando) {
+    const campo = form.elements.valor;
+    const texto = campo.value.trim();
+    const valor = numero(texto);
+    if (!texto || !(valor >= 0) || valor >= 1000000) {
+      erro.textContent = "Digite quanto tem, em reais. Ex.: 350,00 (pode ser 0).";
+      campo.focus();
+      return false;
+    }
+    erro.textContent = "";
+    const botao = $("button[type=submit]", form);
+    botao.disabled = true;
+    const { error } = await sb.from("caixa_acertos").insert({ valor: centavos(valor) });
+    botao.disabled = false;
+    if (error) {
+      erro.textContent = "Não deu para salvar. Confira a internet e tente de novo.";
+      return false;
+    }
+    form.reset();
+    toast(comecando ? `Caixa começou com ${dinheiro(valor)}.` : `Caixa acertado: ${dinheiro(valor)}.`);
+    carregarCaixa();
+    return true;
+  }
+  formComecar.addEventListener("submit", (e) => {
+    e.preventDefault();
+    salvarAcerto(formComecar, $("[data-erro-comecar]"), true);
+  });
+  $("[data-acertar-caixa]").addEventListener("click", () => {
+    formAcerto.reset();
+    $("[data-erro-acerto]").textContent = "";
+    abrirFolha(dialogoAcerto, formAcerto.elements.valor);
+  });
+  formAcerto.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (await salvarAcerto(formAcerto, $("[data-erro-acerto]"), false)) dialogoAcerto.close();
+  });
 
   /* ============================================================
      CUPONS

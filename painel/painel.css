@@ -1422,6 +1422,867 @@ h2 {
   }
 }
 
+/* ---------- caixa e gastos ---------- */
+.p-cx {
+  display: grid;
+  gap: 32px;
+}
+.p-cx-resumo {
+  display: grid;
+  gap: 28px;
+  align-content: start;
+  min-width: 0;
+}
+.p-destino {
+  min-width: 0;
+}
+/* computador: resumo e "para onde foi" à esquerda, gastos num painel à direita */
+@media (min-width: 1000px) {
+  .p-cx {
+    grid-template-columns: minmax(0, 430px) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "resumo gastos"
+      "destino gastos";
+    gap: 32px 40px;
+    align-items: start;
+  }
+  .p-cx-resumo {
+    grid-area: resumo;
+  }
+  .p-destino {
+    grid-area: destino;
+  }
+  .p-cx-gastos {
+    grid-area: gastos;
+  }
+}
+/* monitor largo: três colunas, tudo à vista de uma vez */
+@media (min-width: 1440px) {
+  .p-cx {
+    grid-template-columns: minmax(0, 420px) minmax(0, 360px) minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "resumo destino gastos";
+  }
+}
+
+/* em caixa */
+.p-saldo {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 18px;
+  background: var(--acai-900);
+}
+.p-saldo-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.p-saldo-titulo {
+  margin: 0;
+  color: var(--ninho-2);
+  font-family: var(--fonte);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.p-saldo-valor {
+  margin: 0;
+  color: var(--ouro-claro);
+  font-size: clamp(2.25rem, 10vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.p-saldo-valor.negativo {
+  color: var(--vermelho);
+}
+.p-saldo-valor.p-saldo-vazio {
+  color: var(--ninho);
+  font-family: var(--fonte-titulo);
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.p-saldo-conta summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--ninho-3);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+.p-saldo-conta summary::-webkit-details-marker {
+  display: none;
+}
+.p-saldo-conta summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s;
+}
+.p-saldo-conta[open] summary::after {
+  transform: translateY(1px) rotate(-135deg);
+}
+.p-saldo-conta summary:hover {
+  color: var(--ninho);
+}
+.p-saldo-conta dl {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.p-saldo-conta dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.9375rem;
+}
+.p-saldo-conta dt {
+  color: var(--ninho-2);
+}
+.p-saldo-conta dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.p-entrou {
+  color: var(--verde);
+}
+.p-saiu {
+  color: var(--vermelho);
+}
+.p-saldo-comecar {
+  display: grid;
+  gap: 12px;
+  margin: 6px 0 6px;
+}
+.p-saldo-comecar > p:first-child {
+  margin: 0;
+  color: var(--ninho-2);
+  max-width: 60ch;
+}
+.p-saldo-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.p-saldo-linha .p-campo {
+  flex: 1 1 150px;
+}
+
+/* fechamento do mês */
+.p-fechamento {
+  display: grid;
+  gap: 14px;
+}
+.p-mes {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+}
+.p-mes-nome {
+  margin: 0;
+  font-size: 1.75rem;
+  text-align: center;
+}
+.p-mes-seta {
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid rgb(255 255 255 / 0.18);
+  border-radius: 999px;
+  background: none;
+  color: var(--ninho);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.p-mes-seta:hover:not(:disabled) {
+  border-color: var(--ouro);
+}
+.p-mes-seta:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+/* o cupom: papel claro, borda de baixo serrilhada, conta em linhas pontilhadas */
+[data-recibo] {
+  filter: drop-shadow(0 14px 22px rgb(8 0 12 / 0.5));
+}
+.p-recibo {
+  --tinta: var(--acai-900);
+  --tinta-suave: rgb(33 7 41 / 0.62);
+  --traco: rgb(33 7 41 / 0.28);
+  --dente: 9px;
+  display: grid;
+  gap: 8px;
+  padding: 22px 22px calc(var(--dente) + 18px);
+  border-radius: 6px 6px 0 0;
+  background: var(--ninho);
+  color: var(--tinta);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--dente)) 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--dente)) 100%;
+}
+.p-recibo-titulo {
+  margin: 0;
+  font-family: var(--fonte-titulo);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+.p-recibo-sub {
+  margin: 0 0 6px;
+  color: var(--tinta-suave);
+  font-size: 0.875rem;
+  text-align: center;
+}
+.p-recibo-linhas {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1.5px dashed var(--traco);
+}
+.p-recibo-linhas > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.p-recibo-linhas dt {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.p-recibo-linhas dt::after {
+  content: "";
+  flex: 1;
+  min-width: 16px;
+  border-bottom: 2px dotted var(--traco);
+}
+.p-recibo-linhas small {
+  color: var(--tinta-suave);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.p-recibo-linhas dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.p-recibo-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1.5px dashed var(--traco);
+}
+.p-recibo-total span {
+  font-weight: 800;
+}
+.p-recibo-total strong {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.p-recibo-total.positivo strong {
+  color: #1f6b3a;
+}
+.p-recibo-total.negativo strong {
+  color: #a3243f;
+}
+.p-recibo-frase {
+  margin: 0;
+  color: var(--tinta-suave);
+  font-size: 0.9375rem;
+  text-align: right;
+}
+.p-desde {
+  margin: 4px 0 0;
+  color: var(--ninho-2);
+  font-size: 0.9375rem;
+}
+.p-desde .positivo {
+  color: var(--verde);
+}
+.p-desde .negativo {
+  color: var(--vermelho);
+}
+
+/* para onde foi o dinheiro */
+.p-cx-subtitulo {
+  margin: 0 0 14px;
+  color: var(--ninho);
+  font-family: var(--fonte-titulo);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.p-destino-lista {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.p-destino-lista li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+.p-destino-nome {
+  min-width: 0;
+  color: var(--ninho);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.p-destino-valor {
+  color: var(--ninho);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.p-destino-valor small {
+  display: inline-block;
+  min-width: 3.2em;
+  color: var(--ninho-3);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: right;
+}
+.p-destino-barra {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  overflow: hidden;
+}
+.p-destino-barra::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p);
+  border-radius: inherit;
+  background: var(--ouro);
+}
+.p-destino-outros .p-destino-nome {
+  color: var(--ninho-2);
+  font-weight: 500;
+}
+.p-destino-outros .p-destino-barra::before {
+  background: var(--ninho-3);
+}
+
+/* gastos do mês, por dia */
+.p-cx-gastos {
+  min-width: 0;
+  container: gastos / inline-size;
+}
+.p-cx-gastos-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.p-cx-titulo {
+  margin: 0;
+  font-size: 1.75rem;
+}
+.p-cx-vazio {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed rgb(255 255 255 / 0.18);
+  border-radius: 16px;
+  color: var(--ninho-2);
+}
+.p-dia + .p-dia {
+  margin-top: 20px;
+}
+.p-dia-titulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 0 4px;
+  color: var(--ninho-3);
+  font-family: var(--fonte);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.p-dia-titulo span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+.p-dia-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--linha);
+  border-radius: 16px;
+  background: var(--acai-900);
+  overflow: hidden;
+}
+.p-dia-lista li + li {
+  border-top: 1px solid var(--linha);
+}
+.p-dia-titulo .p-bolso {
+  margin-left: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.p-dia-mais {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: var(--ouro-claro);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-align: left;
+}
+.p-dia-mais:hover {
+  background: rgb(255 255 255 / 0.04);
+}
+.p-dia-mais:focus-visible {
+  outline: 3px solid var(--ouro);
+  outline-offset: -3px;
+}
+.p-gasto summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px;
+  list-style: none;
+  cursor: pointer;
+}
+.p-gasto summary::-webkit-details-marker {
+  display: none;
+}
+.p-gasto summary:hover,
+.p-gasto[open] summary {
+  background: rgb(255 255 255 / 0.04);
+}
+.p-gasto summary:focus-visible {
+  outline: 3px solid var(--ouro);
+  outline-offset: -3px;
+}
+.p-gasto-nome {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  color: var(--ninho);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.p-gasto-nome small {
+  color: var(--ninho-3);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.p-bolso {
+  color: var(--lilas);
+}
+.p-gasto-valor {
+  color: var(--ninho);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.p-gasto-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 0 16px 8px;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--ninho-3);
+  font-size: 0.875rem;
+}
+.p-gasto-acoes .p-link {
+  padding: 0;
+}
+
+/* folhas (dialog): anotar gasto e acertar caixa */
+.p-folha {
+  width: min(100% - 24px, 520px);
+  max-width: none;
+  max-height: min(92dvh, 760px);
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 22px;
+  background: var(--acai-900);
+  color: var(--ninho);
+  box-shadow: 0 24px 60px rgb(8 0 12 / 0.6);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.p-folha-pequena {
+  width: min(100% - 24px, 440px);
+}
+.p-folha::backdrop {
+  background: rgb(12 2 16 / 0.62);
+}
+.p-folha-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a fileira de atalhos rola por dentro, sem alargar a folha */
+  gap: 16px;
+  padding: 18px 18px calc(20px + env(safe-area-inset-bottom));
+}
+.p-folha-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.p-folha-topo h2 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+.p-folha-fechar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--ninho);
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.p-folha-fechar:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+.p-folha-texto {
+  margin: 0;
+  color: var(--ninho-2);
+}
+.p-folha-dupla {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+/* campo do produto com sugestões dos já comprados, que abrem enquanto digita */
+.p-produto {
+  position: relative;
+}
+.p-produto > label {
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.p-sugestoes {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  z-index: 5;
+  max-height: 272px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 14px;
+  background: var(--acai-700);
+  box-shadow: 0 16px 32px rgb(8 0 12 / 0.55);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.p-sugestao {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  color: var(--ninho);
+  cursor: pointer;
+}
+.p-sugestao span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.p-sugestao mark {
+  background: none;
+  color: var(--ouro-claro);
+  font-weight: 800;
+}
+.p-sugestao small {
+  flex: none;
+  color: var(--ninho-3);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.p-sugestao:hover,
+.p-sugestao[aria-selected="true"] {
+  background: rgb(224 184 102 / 0.16);
+}
+.p-dica-ultima {
+  margin: 2px 0 0;
+  color: var(--ninho-3);
+  font-size: 0.875rem;
+}
+/* medida (kg, caixa, litros…): mesmo visual dos campos, com a setinha desenhada */
+.p-campo select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 40px 10px 14px;
+  border: 1.5px solid rgb(255 255 255 / 0.16);
+  border-radius: 14px;
+  background-color: var(--acai-800);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ninho-3) 50%),
+    linear-gradient(135deg, var(--ninho-3) 50%, transparent 50%);
+  background-position:
+    calc(100% - 21px) 52%,
+    calc(100% - 15px) 52%;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+  color: var(--ninho);
+  font: inherit;
+  font-weight: 600;
+  appearance: none;
+  cursor: pointer;
+}
+.p-campo select:focus {
+  outline: none;
+  border-color: var(--ouro);
+  box-shadow: 0 0 0 3px rgb(224 184 102 / 0.25);
+}
+.p-pago legend {
+  margin-bottom: 8px;
+}
+.p-pago-opcoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.p-pago-opcao {
+  position: relative;
+  cursor: pointer;
+}
+.p-pago-opcao input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.p-pago-opcao span {
+  display: grid;
+  gap: 2px;
+  height: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid rgb(255 255 255 / 0.16);
+  border-radius: 14px;
+  background: var(--acai-800);
+}
+.p-pago-opcao strong {
+  color: var(--ninho);
+  font-size: 0.9375rem;
+}
+.p-pago-opcao small {
+  color: var(--ninho-3);
+  font-size: 0.8125rem;
+}
+.p-pago-opcao input:checked + span {
+  border-color: var(--ouro);
+  background: rgb(224 184 102 / 0.12);
+}
+.p-pago-opcao input:checked + span strong {
+  color: var(--ouro-claro);
+}
+.p-pago-opcao input:focus-visible + span {
+  outline: 3px solid var(--ouro);
+  outline-offset: 2px;
+}
+
+/* gastos em tabela quando há largura: produto, quantidade, pago com, valor */
+.p-gastos-cabeca,
+.p-gasto-qtd,
+.p-gasto-pago {
+  display: none;
+}
+@container gastos (min-width: 620px) {
+  [data-lista-gastos] {
+    --cabeca-h: 36px;
+  }
+  .p-gastos-cabeca {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 8rem;
+    align-items: center;
+    gap: 16px;
+    height: var(--cabeca-h);
+    padding: 0 16px;
+    border-bottom: 1px solid var(--linha);
+    background: var(--acai-900);
+    color: var(--ninho-3);
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+  .p-gastos-cabeca span:last-child {
+    text-align: right;
+  }
+  .p-gasto summary {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 8rem;
+    gap: 16px;
+    min-height: 48px;
+  }
+  .p-gasto-nome small {
+    display: none;
+  }
+  .p-gasto-qtd,
+  .p-gasto-pago {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .p-gasto-qtd {
+    color: var(--ninho-2);
+  }
+  .p-gasto-pago {
+    color: var(--ninho-3);
+  }
+  .p-gasto-pago.p-bolso {
+    color: var(--lilas);
+  }
+  .p-dia-titulo .p-bolso {
+    display: none; /* a coluna "Pago com" já diz */
+  }
+  .p-gasto-valor {
+    text-align: right;
+  }
+}
+
+/* computador: o painel de gastos tem a altura da tela e rola por dentro */
+@media (min-width: 1000px) {
+  .p-cx-gastos {
+    position: sticky;
+    top: calc(var(--topo-h, 64px) + 16px);
+    display: flex;
+    flex-direction: column;
+    /* sem rolar a página, o painel começa abaixo das abas e termina 16px antes do fim da tela */
+    max-height: calc(100dvh - var(--topo-h, 70px) - var(--abas-h, 49px) - 32px);
+    border: 1px solid var(--linha);
+    border-radius: 18px;
+    background: var(--acai-900);
+    overflow: hidden;
+  }
+  .p-cx-gastos-topo {
+    flex: none;
+    margin: 0;
+    padding: 14px 16px 14px 18px;
+    border-bottom: 1px solid var(--linha);
+  }
+  .p-cx-gastos .p-cx-titulo {
+    font-size: 1.625rem;
+  }
+  [data-lista-gastos] {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.22) transparent;
+  }
+  .p-cx-gastos .p-dia + .p-dia {
+    margin-top: 0;
+  }
+  .p-cx-gastos .p-dia-titulo {
+    position: sticky;
+    top: var(--cabeca-h, 0px);
+    z-index: 1;
+    margin: 0;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--linha);
+    background: var(--acai-800);
+  }
+  .p-cx-gastos .p-dia-lista {
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .p-cx-gastos .p-dia:last-child .p-dia-lista {
+    border-bottom: 0;
+  }
+  .p-cx-gastos .p-cx-vazio {
+    margin: 16px;
+  }
+}
+
+/* celular e tablet (uma coluna): "Anotar gasto" fica no rodapé, ao alcance do polegar */
+@media (max-width: 999px) {
+  [data-secao="caixa"] {
+    padding-bottom: 76px;
+  }
+  .p-anotar {
+    position: fixed;
+    right: 16px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: 16px;
+    z-index: 30;
+    max-width: 520px;
+    margin: 0 auto;
+    box-shadow: 0 10px 28px rgb(8 0 12 / 0.55);
+  }
+  body:has([data-secao="caixa"]:not([hidden])) .p-toast {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 560px) {
+  .p-folha {
+    width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+  }
+  .p-folha[open] {
+    animation: folha-sobe 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes folha-sobe {
+  from {
+    transform: translateY(48px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .p-folha[open] {
+    animation: none;
+  }
+  .p-saldo-conta summary::after {
+    transition: none;
+  }
+}
+
 /* ---------- celular ---------- */
 @media (max-width: 560px) {
   .p-topo {
@@ -1449,7 +2310,7 @@ h2 {
   }
   .p-abas button {
     gap: 5px;
-    padding: 0 8px;
+    padding: 0 6px;
     font-size: 0.9375rem;
   }
   .p-linha-principal {
