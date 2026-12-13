@@ -34,6 +34,10 @@
   const PAGAMENTOS = Array.isArray(L.formasPagamento) ? L.formasPagamento : [];
   const TAXA = Number(L.taxaEntrega) || 0;
   const PAINEL = L.painel && L.painel.url && L.painel.chave ? L.painel : null;
+  // outros produtos, vendidos à parte do copo (pão de mel…)
+  const EXTRAS = (Array.isArray(L.extras) ? L.extras : []).filter((e) => e && e.id && e.nome && Number(e.preco) > 0);
+  const EXTRA = Object.fromEntries(EXTRAS.map((e) => [e.id, e]));
+  const nomeExtra = (e, qtd) => (qtd === 1 ? e.nome : e.plural || e.nome);
 
   /* ---------- armazenamento local (pode falhar em aba anônima) ---------- */
   const ler = (chave, padrao) => {
@@ -57,9 +61,17 @@
   let sacola = ler("ganath:sacola", [])
     .filter((c) => c && TAMANHO[c.tamanho] && Array.isArray(c.itens))
     .map((c) => ({ ...c, qtd: Math.max(1, c.qtd | 0), itens: c.itens.filter((id) => ITEM[id]) }));
+  // extras na sacola: [{ id: "pao-de-mel", qtd: 2 }]
+  let extrasSacola = (() => {
+    const lista = ler("ganath:extras", []);
+    return (Array.isArray(lista) ? lista : [])
+      .filter((x) => x && EXTRA[x.id])
+      .map((x) => ({ id: x.id, qtd: Math.min(99, Math.max(1, x.qtd | 0)) }));
+  })();
   let modoEnviado = false;
   let esgotados = new Set(); // ids marcados como esgotados no painel
   const temEsgotado = (c) => c.itens.some((id) => esgotados.has(id));
+  const precoExtras = () => arred(extrasSacola.reduce((s, x) => s + EXTRA[x.id].preco * x.qtd, 0));
 
   const precoCopo = (tamanho, itens) =>
     arred(TAMANHO[tamanho].preco + [...itens].reduce((s, id) => s + (ITEM[id]?.preco || 0), 0));
@@ -501,16 +513,94 @@
 
   function salvarSacola() {
     guardar("ganath:sacola", sacola);
+    guardar("ganath:extras", extrasSacola);
     atualizarContador();
     if (dialogo.open) renderSacola();
   }
 
   function atualizarContador() {
-    const n = sacola.reduce((s, c) => s + c.qtd, 0);
+    const n = sacola.reduce((s, c) => s + c.qtd, 0) + extrasSacola.reduce((s, x) => s + x.qtd, 0);
     const el = $("[data-contador]");
     el.textContent = n;
     el.hidden = n === 0;
-    $(".btn-sacola").setAttribute("aria-label", n ? `Sacola, ${n} ${n === 1 ? "copo" : "copos"}` : "Sacola vazia");
+    $(".btn-sacola").setAttribute("aria-label", n ? `Sacola, ${n} ${n === 1 ? "item" : "itens"}` : "Sacola vazia");
+  }
+
+  /* ---------- "Para acompanhar": produtos vendidos à parte do copo ---------- */
+  // Sem foto no config? Mostra um desenho simples de pão de mel nas cores da marca.
+  const DESENHO_DOCE = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 27v13c0 4.4 9 8 20 8s20-3.6 20-8V27" fill="#4a2414"/><ellipse cx="32" cy="27" rx="20" ry="8" fill="#6e3a22"/><path d="M17 26c4 3.4 7.5-1.6 11.5 1.4S36 26 40 28.6s6.5-1.4 7.5-1.6" fill="none" stroke="#e0b866" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  const fotoExtra = (e, classe) =>
+    e.img
+      ? `<img class="${classe}" src="${esc(e.img)}" alt="" width="320" height="320" loading="lazy">`
+      : `<span class="${classe} sem-foto" aria-hidden="true">${DESENHO_DOCE}</span>`;
+
+  function renderDoces() {
+    $("[data-doces]").hidden = !EXTRAS.length;
+    $("[data-doces-lista]").innerHTML = EXTRAS.map(
+      (e) => `
+      <article class="doce" data-doce="${esc(e.id)}">
+        ${fotoExtra(e, "doce-foto")}
+        <div class="doce-info">
+          <h3>${esc(e.nome)}</h3>
+          ${e.descricao ? `<p class="doce-desc">${esc(e.descricao)}</p>` : ""}
+          <p class="doce-preco"><strong>${dinheiro(e.preco)}</strong> cada</p>
+        </div>
+        <div class="doce-acao">
+          <div class="qtd" role="group" aria-label="Quantidade de ${esc(minuscula(e.nome))}">
+            <button type="button" data-doce-qtd="-1" aria-label="Menos um">−</button>
+            <output data-doce-n>1</output>
+            <button type="button" data-doce-qtd="1" aria-label="Mais um">+</button>
+          </div>
+          <button type="button" class="btn btn-primario doce-adicionar" data-doce-adicionar>Adicionar</button>
+        </div>
+      </article>`,
+    ).join("");
+    atualizarDoces();
+  }
+
+  // esgotado no painel: o produto fica cinza e o botão diz "Esgotado hoje"
+  function atualizarDoces() {
+    $$("[data-doce]").forEach((card) => {
+      const fora = esgotados.has(card.dataset.doce);
+      const n = Number($("[data-doce-n]", card).textContent) || 1;
+      card.classList.toggle("esgotado", fora);
+      $('[data-doce-qtd="-1"]', card).disabled = fora || n <= 1;
+      $('[data-doce-qtd="1"]', card).disabled = fora || n >= 20;
+      const botao = $("[data-doce-adicionar]", card);
+      botao.disabled = fora;
+      botao.textContent = fora ? "Esgotado hoje" : "Adicionar";
+    });
+  }
+
+  $("[data-doces-lista]").addEventListener("click", (e) => {
+    const card = e.target.closest("[data-doce]");
+    if (!card) return;
+    const saida = $("[data-doce-n]", card);
+    const passo = e.target.closest("[data-doce-qtd]");
+    if (passo) {
+      saida.textContent = Math.min(20, Math.max(1, (Number(saida.textContent) || 1) + Number(passo.dataset.doceQtd)));
+      atualizarDoces();
+      return;
+    }
+    if (!e.target.closest("[data-doce-adicionar]")) return;
+    const id = card.dataset.doce;
+    const n = Number(saida.textContent) || 1;
+    adicionarExtra(id, n);
+    saida.textContent = "1";
+    atualizarDoces();
+    avisar(`${n} ${minuscula(nomeExtra(EXTRA[id], n))} na sacola.`);
+  });
+
+  // põe um extra na sacola (ou soma com o que já está lá)
+  function adicionarExtra(id, qtd = 1) {
+    const e = EXTRA[id];
+    if (!e || esgotados.has(id)) return;
+    const ja = extrasSacola.find((x) => x.id === id);
+    if (ja) ja.qtd = Math.min(99, ja.qtd + qtd);
+    else extrasSacola.push({ id, qtd: Math.min(99, qtd) });
+    salvarSacola();
+    pularContador();
+    vibrar([10, 40, 10]);
   }
 
   function pularContador() {
@@ -604,7 +694,55 @@
     return li;
   }
 
+  // pão de mel (e outros extras) na sacola: quantidade, remover e aviso de esgotado
+  function itemExtraDaSacola(x) {
+    const e = EXTRA[x.id];
+    const fora = esgotados.has(x.id);
+    const li = document.createElement("li");
+    li.className = "pedido-item pedido-extra";
+    li.dataset.extra = x.id;
+    li.innerHTML = `
+      ${fotoExtra(e, "pedido-extra-foto")}
+      <div class="pedido-info">
+        <h3>${esc(nomeExtra(e, x.qtd))}</h3>
+        <p>${dinheiro(e.preco)} cada</p>
+        ${
+          fora
+            ? `<p class="pedido-esgotado"><span>${esc(e.nome)} esgotou agora.</span><button type="button" data-tirar-extra>Tirar da sacola</button></p>`
+            : ""
+        }
+        <div class="pedido-acoes">
+          <div class="qtd" role="group" aria-label="Quantidade">
+            <button type="button" data-qtd="-1" aria-label="Diminuir quantidade" ${x.qtd <= 1 ? "disabled" : ""}>−</button>
+            <output>${x.qtd}</output>
+            <button type="button" data-qtd="1" aria-label="Aumentar quantidade" ${x.qtd >= 99 ? "disabled" : ""}>+</button>
+          </div>
+          <button type="button" class="btn-remover" data-remover>Remover</button>
+        </div>
+      </div>
+      <p class="pedido-preco">${dinheiro(arred(e.preco * x.qtd))}</p>`;
+    return li;
+  }
+  const algoEsgotado = () => sacola.some(temEsgotado) || extrasSacola.some((x) => esgotados.has(x.id));
+
   $("[data-pedido-lista]").addEventListener("click", (e) => {
+    const liExtra = e.target.closest("[data-extra]");
+    if (liExtra) {
+      const x = extrasSacola.find((i) => i.id === liExtra.dataset.extra);
+      if (!x) return;
+      const passo = e.target.closest("[data-qtd]");
+      if (passo) {
+        x.qtd = Math.min(99, Math.max(1, x.qtd + Number(passo.dataset.qtd)));
+        salvarSacola();
+        $(`[data-extra="${x.id}"] [data-qtd="${passo.dataset.qtd}"]`, dialogo)?.focus();
+      } else if (e.target.closest("[data-remover], [data-tirar-extra]")) {
+        extrasSacola = extrasSacola.filter((i) => i !== x);
+        if (!algoEsgotado()) $("[data-erro]").textContent = "";
+        vibrar(10);
+        salvarSacola();
+      }
+      return;
+    }
     const li = e.target.closest(".pedido-item");
     if (!li) return;
     const c = sacola.find((x) => x.id === li.dataset.id);
@@ -625,25 +763,42 @@
         igual.qtd += c.qtd;
         sacola = sacola.filter((x) => x !== c);
       }
-      if (!sacola.some(temEsgotado)) $("[data-erro]").textContent = "";
+      if (!algoEsgotado()) $("[data-erro]").textContent = "";
       vibrar(10);
       salvarSacola();
     }
   });
 
+  // sugestão na sacola: "Para acompanhar: Pão de mel" (só quando ainda não está lá)
+  function renderSugestaoDoce() {
+    const box = $("[data-sugestao-doce]");
+    const e = EXTRAS.find((x) => !esgotados.has(x.id) && !extrasSacola.some((i) => i.id === x.id));
+    box.hidden = !e || !sacola.length;
+    if (box.hidden) return;
+    box.innerHTML = `
+      ${fotoExtra(e, "sugestao-foto")}
+      <p><span>Para acompanhar</span><strong>${esc(e.nome)}</strong> ${dinheiro(e.preco)}</p>
+      <button type="button" class="btn-sugestao" data-sugestao-adicionar="${esc(e.id)}">Adicionar</button>`;
+  }
+  $("[data-sugestao-doce]").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sugestao-adicionar]");
+    if (b) adicionarExtra(b.dataset.sugestaoAdicionar, 1);
+  });
+
   function calcularTotais() {
-    const subtotal = arred(sacola.reduce((s, c) => s + precoCopo(c.tamanho, c.itens) * c.qtd, 0));
+    const subtotal = arred(sacola.reduce((s, c) => s + precoCopo(c.tamanho, c.itens) * c.qtd, 0) + precoExtras());
     const desconto = descontoDoCupom(subtotal);
     return { subtotal, entrega: TAXA, desconto, total: arred(subtotal + TAXA - desconto) };
   }
 
   function renderSacola() {
-    const vazia = sacola.length === 0;
+    const vazia = sacola.length === 0 && extrasSacola.length === 0;
     $("[data-sacola-vazia]").hidden = !vazia || modoEnviado;
     $("[data-sacola-cheia]").hidden = vazia || modoEnviado;
     $("[data-sacola-rodape]").hidden = vazia || modoEnviado;
     $("[data-enviado]").hidden = !modoEnviado;
-    $("[data-pedido-lista]").replaceChildren(...sacola.map(itemDaSacola));
+    $("[data-pedido-lista]").replaceChildren(...sacola.map(itemDaSacola), ...extrasSacola.map(itemExtraDaSacola));
+    renderSugestaoDoce();
     atualizarTotais();
   }
 
@@ -854,12 +1009,18 @@
   }
 
   function validar() {
-    if (!sacola.length) return "Sua sacola está vazia.";
+    if (!sacola.length && !extrasSacola.length) return "Sua sacola está vazia.";
     const comEsgotado = sacola.filter(temEsgotado);
     if (comEsgotado.length) {
       const fora = [...new Set(comEsgotado.flatMap((c) => c.itens.filter((id) => esgotados.has(id))))].map((id) => ITEM[id].nome);
       $(`[data-id="${comEsgotado[0].id}"]`, dialogo)?.scrollIntoView({ behavior: rolagem(), block: "center" });
       return `${listaNatural(fora)} ${fora.length > 1 ? "esgotaram" : "esgotou"}. Toque em "Tirar do copo" para continuar.`;
+    }
+    const extrasFora = extrasSacola.filter((x) => esgotados.has(x.id));
+    if (extrasFora.length) {
+      const fora = extrasFora.map((x) => EXTRA[x.id].nome);
+      $(`[data-extra="${extrasFora[0].id}"]`, dialogo)?.scrollIntoView({ behavior: rolagem(), block: "center" });
+      return `${listaNatural(fora)} ${fora.length > 1 ? "esgotaram" : "esgotou"}. Toque em "Tirar da sacola" para continuar.`;
     }
     let primeiro = null;
     for (const nome of ["nome", "predio", "apto"]) {
@@ -916,6 +1077,7 @@
       troco: troco > 0 && troco < 10000 ? arred(troco) : null,
       observacoes: f.obs.value.trim().slice(0, 500) || null,
       copos: sacola.slice(0, 30).map((c) => ({ tamanho: c.tamanho, itens: c.itens, qtd: c.qtd, preco: precoCopo(c.tamanho, c.itens) })),
+      extras: extrasSacola.slice(0, 10).map((x) => ({ id: x.id, nome: EXTRA[x.id].nome, qtd: x.qtd, preco: EXTRA[x.id].preco })),
       subtotal: t.subtotal,
       cupom: cupom ? cupom.codigo : null,
       desconto: t.desconto,
@@ -947,6 +1109,11 @@
       linhas.push(`Acompanhamentos: ${acomp.length ? acomp.join(", ") : "nenhum"}`);
       linhas.push("");
     }
+    for (const x of extrasSacola) {
+      const e = EXTRA[x.id];
+      linhas.push(`*${x.qtd}x ${e.nome}* - ${dinheiro(arred(e.preco * x.qtd))}`);
+    }
+    if (extrasSacola.length) linhas.push("");
 
     if (TAXA || t.desconto) linhas.push(`Subtotal: ${dinheiro(t.subtotal)}`);
     if (TAXA) linhas.push(`Entrega: ${dinheiro(t.entrega)}`);
@@ -981,6 +1148,7 @@
     guardar("ganath:ultimo", {
       data: Date.now(),
       copos: sacola.map(({ tamanho, itens, qtd }) => ({ tamanho, itens, qtd })),
+      extras: extrasSacola.map(({ id, qtd }) => ({ id, qtd })),
     });
     renderRepetir();
     celebrar = true;
@@ -992,7 +1160,9 @@
     // pedido finalizado: a sacola esvazia. Se a pessoa não chegar a enviar no WhatsApp,
     // o "Pedir de novo" (ou o link "toque aqui") recupera tudo.
     sacola = [];
+    extrasSacola = [];
     guardar("ganath:sacola", sacola);
+    guardar("ganath:extras", extrasSacola);
     limparCupom();
     atualizarContador();
     modoEnviado = true;
@@ -1058,9 +1228,10 @@
      O item fica cinza e não dá para escolher. Se estava no copo sendo montado, sai.
      Se já estava na sacola, o copo mostra "esgotou" com o botão "Tirar do copo". */
   function aplicarEsgotados(lista) {
-    const novo = new Set((Array.isArray(lista) ? lista : []).filter((id) => ITEM[id]));
+    const novo = new Set((Array.isArray(lista) ? lista : []).filter((id) => ITEM[id] || EXTRA[id]));
     if (novo.size === esgotados.size && [...novo].every((id) => esgotados.has(id))) return;
     esgotados = novo;
+    atualizarDoces();
 
     $$(".ingrediente input").forEach((inp) => {
       const fora = esgotados.has(inp.value);
@@ -1101,7 +1272,10 @@
         itens: (c.itens || []).filter((id) => ITEM[id]),
         qtd: Math.max(1, c.qtd | 0),
       }));
-    return copos.length ? { ...u, copos } : null;
+    const extras = (Array.isArray(u.extras) ? u.extras : [])
+      .filter((x) => x && EXTRA[x.id])
+      .map((x) => ({ id: x.id, qtd: Math.min(99, Math.max(1, x.qtd | 0)) }));
+    return copos.length || extras.length ? { ...u, copos, extras } : null;
   }
 
   function descreverCopo(c) {
@@ -1116,11 +1290,15 @@
     if (!u) return;
     const total = u.copos.reduce((s, c) => s + c.qtd, 0);
     const primeiro = u.copos[0];
-    $("[data-repetir-resumo]").textContent =
-      u.copos.length === 1
-        ? `${primeiro.qtd > 1 ? `${primeiro.qtd}x ` : ""}${descreverCopo(primeiro)}`
-        : `${total} copos: ${descreverCopo(primeiro)} e mais`;
-    criarCopo($("[data-repetir-copo]"), { estatico: true }).desenhar(primeiro.tamanho, new Set(primeiro.itens));
+    const partes = [];
+    if (u.copos.length === 1) partes.push(`${primeiro.qtd > 1 ? `${primeiro.qtd}x ` : ""}${descreverCopo(primeiro)}`);
+    else if (u.copos.length > 1) partes.push(`${total} copos: ${descreverCopo(primeiro)} e mais`);
+    const extras = u.extras.map((x) => `${x.qtd} ${minuscula(nomeExtra(EXTRA[x.id], x.qtd))}`);
+    if (extras.length) partes.push(listaNatural(extras));
+    $("[data-repetir-resumo]").textContent = partes.join(" + ");
+    const icone = $("[data-repetir-copo]");
+    if (primeiro) criarCopo(icone, { estatico: true }).desenhar(primeiro.tamanho, new Set(primeiro.itens));
+    else icone.innerHTML = fotoExtra(EXTRA[u.extras[0].id], "repetir-extra");
   }
 
   $("[data-repetir-botao]").addEventListener("click", () => {
@@ -1130,6 +1308,12 @@
       const igual = sacola.find((x) => x.tamanho === c.tamanho && x.itens.join() === c.itens.join());
       if (igual) igual.qtd += c.qtd;
       else sacola.push({ id: novoId(), ...c });
+    }
+    for (const x of u.extras) {
+      if (esgotados.has(x.id)) continue; // esgotado hoje: fica de fora
+      const ja = extrasSacola.find((i) => i.id === x.id);
+      if (ja) ja.qtd = Math.min(99, ja.qtd + x.qtd);
+      else extrasSacola.push({ ...x });
     }
     salvarSacola();
     pularContador();
@@ -1203,6 +1387,7 @@
   renderTamanhos();
   renderIngredientes();
   renderClassicos();
+  renderDoces();
   renderPagamentos();
   preencherLoja();
   restaurarDados();

@@ -994,6 +994,184 @@ h1 {
 
 /* ---------- Vitrine / informações ---------- */
 
+/* ---------- Para acompanhar (pão de mel e outros, à parte do copo) ---------- */
+
+.doces {
+  max-width: var(--largura);
+  margin: 0 auto;
+  padding: 8px var(--margem) 16px;
+}
+.doces h2 {
+  margin-bottom: 18px;
+}
+.doces-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+}
+.doce {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-areas:
+    "foto info"
+    "acao acao";
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--linha);
+  border-radius: 24px;
+  background: var(--acai-900);
+}
+.doce-foto {
+  grid-area: foto;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+/* sem foto ainda: desenho do doce num círculo com borda dourada */
+.sem-foto {
+  display: grid;
+  place-items: center;
+  border: 1.5px solid rgb(224 184 102 / 0.45);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, var(--acai-700), var(--acai-950));
+}
+.sem-foto svg {
+  width: 72%;
+  height: auto;
+}
+.doce-info {
+  grid-area: info;
+  min-width: 0;
+}
+.doce-info h3 {
+  margin: 0 0 4px;
+  font-family: var(--fonte-titulo);
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 1.05;
+}
+.doce-desc {
+  margin: 0 0 6px;
+  color: var(--ninho-2);
+  font-size: 0.9375rem;
+}
+.doce-preco {
+  margin: 0;
+  color: var(--ninho-2);
+}
+.doce-preco strong {
+  color: var(--ouro-claro);
+  font-size: 1.1875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.doce-acao {
+  grid-area: acao;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.doce-adicionar {
+  flex: 1;
+  min-height: 48px;
+}
+.doce-adicionar:disabled {
+  background: var(--acai-700);
+  color: var(--ninho-3);
+  box-shadow: none;
+  cursor: default;
+}
+.doce.esgotado .doce-foto {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.doce.esgotado .doce-preco strong {
+  color: var(--ninho-3);
+}
+/* computador: foto à esquerda; nome, preço e botão empilhados à direita */
+@media (min-width: 960px) {
+  .doces-lista {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  }
+  .doce {
+    grid-template-columns: 128px minmax(0, 1fr);
+    grid-template-areas:
+      "foto info"
+      "foto acao";
+    gap: 12px 20px;
+    padding: 20px;
+  }
+  .doce-foto {
+    width: 128px;
+    height: 128px;
+  }
+  .doce-adicionar {
+    flex: none;
+    padding: 0 30px;
+  }
+}
+
+/* na sacola */
+.pedido-extra-foto {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.sugestao-doce {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 6px;
+  padding: 10px 12px;
+  border: 1.5px dashed rgb(224 184 102 / 0.45);
+  border-radius: 18px;
+}
+.sugestao-foto {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.sugestao-doce p {
+  margin: 0;
+  color: var(--ninho-2);
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+.sugestao-doce p span {
+  display: block;
+  color: var(--ninho-3);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.sugestao-doce p strong {
+  color: var(--ninho);
+}
+.btn-sugestao {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1.5px solid var(--ouro);
+  border-radius: 999px;
+  background: none;
+  color: var(--ouro-claro);
+  font: 800 0.9375rem var(--fonte);
+  cursor: pointer;
+}
+.btn-sugestao:hover {
+  background: rgb(224 184 102 / 0.12);
+}
+.repetir-extra {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .vitrine {
   max-width: var(--largura);
   margin: 0 auto;

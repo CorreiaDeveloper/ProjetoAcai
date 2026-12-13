@@ -66,6 +66,13 @@ window.LOJA = {
     { id: "confete", nome: "Confete de chocolate", preco: 2.5, img: "img/confete.webp" },
   ],
 
+  // Outros produtos, vendidos à parte do copo (aparecem em "Para acompanhar").
+  // "plural" é como fica com 2 ou mais. "img" (opcional) é uma foto quadrada em img/.
+  // Para tirar um produto do site, apague a linha dele.
+  extras: [
+    { id: "pao-de-mel", nome: "Pão de mel", plural: "Pães de mel", preco: 6.5 },
+  ],
+
   // Combinações prontas (um toque e o copo é montado).
   classicos: [
     { nome: "Clássico", itens: ["morango", "banana", "granola", "leite-condensado"] },

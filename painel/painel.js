@@ -76,7 +76,25 @@
   const TAMANHO = Object.fromEntries((L.tamanhos || []).map((t) => [t.id, t]));
   const FRUTAS = new Set((L.frutas || []).map((i) => i.id));
   const ehFruta = (id) => FRUTAS.has(id);
-  const nomeItem = (id) => ITEM[id]?.nome || id;
+  // produtos vendidos à parte do copo (pão de mel…), de "extras" no js/config.js
+  const EXTRAS = (Array.isArray(L.extras) ? L.extras : []).filter((e) => e && e.id);
+  const EXTRA = Object.fromEntries(EXTRAS.map((e) => [e.id, e]));
+  const nomeItem = (id) => ITEM[id]?.nome || EXTRA[id]?.nome || id;
+  const extrasDe = (p) => (Array.isArray(p.extras) ? p.extras : []);
+  const qtdExtra = (x) => Math.max(1, Number(x?.qtd) || 1);
+  // "3 pães de mel" (nome do cardápio; se o produto saiu do cardápio, o nome que veio no pedido)
+  function textoExtra(x) {
+    const e = EXTRA[x?.id];
+    const n = qtdExtra(x);
+    const nome = e ? (n === 1 ? e.nome : e.plural || e.nome) : String(x?.nome || x?.id || "item");
+    return `${n} ${nome.charAt(0).toLowerCase()}${nome.slice(1)}`;
+  }
+  // "2 copos + 3 pães de mel"
+  function resumoItens(p) {
+    const copos = (Array.isArray(p.copos) ? p.copos : []).reduce((s, c) => s + Math.max(1, Number(c?.qtd) || 1), 0);
+    const partes = copos ? [`${copos} ${copos === 1 ? "copo" : "copos"}`] : [];
+    return [...partes, ...extrasDe(p).map(textoExtra)].join(" + ");
+  }
   const nomeTamanho = (id) => TAMANHO[id]?.nome || `${id} ml`;
   const porOrdemDoCardapio = (a, b) => (ORDEM_ITEM[a] ?? 99) - (ORDEM_ITEM[b] ?? 99);
 
@@ -684,6 +702,11 @@
       }
       subtotal += preco * Math.max(1, Number(c?.qtd) || 1);
     }
+    for (const x of extrasDe(p)) {
+      const e = EXTRA[x?.id];
+      if (!e) return null;
+      subtotal += valor(e.id, e.preco) * qtdExtra(x);
+    }
     return Math.round((subtotal + (Number(L.taxaEntrega) || 0) - (Number(p.desconto) || 0)) * 100) / 100;
   }
 
@@ -760,7 +783,6 @@
     const min = minutosDesde(p.criado_em);
     const atraso = !ativo || p.status === "pronto" ? "" : min >= 30 ? "ruim" : min >= 15 ? "atencao" : "";
     const copos = Array.isArray(p.copos) ? p.copos : [];
-    const qtd = copos.reduce((s, c) => s + (Math.max(1, Number(c?.qtd) || 1)), 0);
     const aberta = abertos.has(p.id);
     const expandida = expandidos.has(p.id);
     const codigo = esc(p.codigo || p.id);
@@ -781,7 +803,7 @@
             <span class="p-codigo">#${codigo}</span>
             <span class="p-hora"><b>${horaSP(p.criado_em)}</b>${ativo ? ` <span class="p-tempo ${atraso}">${tempoTexto(min)}</span>` : ""}</span>
             <span class="p-quem"><strong>${esc(p.nome)}</strong> <span>Torre ${esc(p.predio)} · Apto ${esc(p.apartamento)}</span>${sinais}</span>
-            <span class="p-qtd">${qtd} ${qtd === 1 ? "copo" : "copos"}<i class="p-seta" aria-hidden="true"></i></span>
+            <span class="p-qtd">${esc(resumoItens(p))}<i class="p-seta" aria-hidden="true"></i></span>
           </button>
           <button type="button" class="p-mini p-ver" data-montagem aria-expanded="${aberta}">Montagem</button>
           ${etapa}
@@ -794,9 +816,19 @@
             </div>
           </details>
         </div>
-        ${expandida ? `<div class="p-escolhas">${copos.map(htmlEscolha).join("")}${htmlPagamento(p)}</div>` : ""}
+        ${expandida ? `<div class="p-escolhas">${copos.map(htmlEscolha).join("")}${htmlExtras(p)}${htmlPagamento(p)}</div>` : ""}
         ${aberta ? htmlDetalhe(p) : ""}
       </div>`;
+  }
+
+  // pão de mel e outros produtos à parte do copo
+  function htmlExtras(p) {
+    const lista = extrasDe(p);
+    if (!lista.length) return "";
+    return `
+      <dl class="p-escolha p-escolha-extra">
+        <div><dt>Para acompanhar</dt><dd>${esc(lista.map(textoExtra).join(", "))}</dd></div>
+      </dl>`;
   }
 
   // Aparece ao abrir a linha, ao lado do que o cliente escolheu: como vai pagar e quanto.
@@ -830,13 +862,15 @@
   // (Pagamento e valor ficam na linha aberta, em htmlPagamento.)
   function htmlDetalhe(p) {
     const copos = Array.isArray(p.copos) ? p.copos : [];
+    const extras = extrasDe(p);
     return `
       <div class="p-detalhe">
-        <div class="p-copos">${copos.map(htmlCopo).join("")}</div>
+        ${copos.length ? `<div class="p-copos">${copos.map(htmlCopo).join("")}</div>` : ""}
         <div class="p-detalhe-info">
+          ${extras.length ? `<p class="p-separar"><strong>Separar também:</strong> ${esc(extras.map(textoExtra).join(", "))}</p>` : ""}
           ${etiquetas(p)}
           ${p.observacoes ? `<p class="p-obs"><strong>Obs.:</strong> ${esc(p.observacoes)}</p>` : ""}
-          <p class="p-legenda">Monte de baixo (<b>1</b>) para cima (<b>5</b>). O açaí nunca vai no fundo.</p>
+          ${copos.length ? `<p class="p-legenda">Monte de baixo (<b>1</b>) para cima (<b>5</b>). O açaí nunca vai no fundo.</p>` : ""}
         </div>
       </div>`;
   }
@@ -960,14 +994,18 @@
   const GRUPOS_CARDAPIO = [
     ["frutas", L.frutas || []],
     ["acompanhamentos", L.acompanhamentos || []],
+    ["extras", EXTRAS],
   ];
   const fotoItem = (i) => (i.img ? `/${String(i.img).replace(/^\/+/, "")}` : "");
+  // produto sem foto (pão de mel): o mesmo desenho do site
+  const DESENHO_DOCE = `<svg viewBox="0 0 64 64"><path d="M12 27v13c0 4.4 9 8 20 8s20-3.6 20-8V27" fill="#4a2414"/><ellipse cx="32" cy="27" rx="20" ry="8" fill="#6e3a22"/><path d="M17 26c4 3.4 7.5-1.6 11.5 1.4S36 26 40 28.6s6.5-1.4 7.5-1.6" fill="none" stroke="#e0b866" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  $$("[data-grupo-extras]").forEach((el) => (el.hidden = !EXTRAS.length));
 
   function estaEsgotado(id) {
     if (pendentes.has(id)) return pendentes.get(id);
     return !!loja && Array.isArray(loja.esgotados) && loja.esgotados.includes(id);
   }
-  const nomesEsgotados = () => ITENS.filter((i) => estaEsgotado(i.id)).map((i) => i.nome);
+  const nomesEsgotados = () => [...ITENS, ...EXTRAS].filter((i) => estaEsgotado(i.id)).map((i) => i.nome);
 
   function renderEsgotados() {
     const fora = nomesEsgotados();
@@ -986,7 +1024,11 @@
           const esgotado = estaEsgotado(i.id);
           return `
             <button type="button" class="p-item" data-item="${esc(i.id)}" data-estado="${esgotado ? "esgotado" : "tem"}" aria-pressed="${esgotado}" ${!loja || pendentes.has(i.id) ? "disabled" : ""}>
-              <span class="p-item-foto" style="background-image:url('${esc(fotoItem(i))}')" aria-hidden="true"></span>
+              ${
+                fotoItem(i)
+                  ? `<span class="p-item-foto" style="background-image:url('${esc(fotoItem(i))}')" aria-hidden="true"></span>`
+                  : `<span class="p-item-foto p-item-desenho" aria-hidden="true">${DESENHO_DOCE}</span>`
+              }
               <span class="p-item-textos">
                 <strong>${esc(i.nome)}</strong>
                 <small>${esgotado ? "Esgotado · toque quando chegar" : "Disponível · toque se acabar"}</small>
@@ -998,7 +1040,7 @@
   }
 
   async function alternarEsgotado(id) {
-    if (!loja || pendentes.has(id) || !ITEM[id]) return;
+    if (!loja || pendentes.has(id) || (!ITEM[id] && !EXTRA[id])) return;
     const esgotar = !estaEsgotado(id);
     pendentes.set(id, esgotar);
     renderEsgotados();
@@ -1214,7 +1256,7 @@
           <span class="p-quem"><strong>${esc(p.nome)}</strong> <span>Torre ${esc(p.predio)} · Apto ${esc(p.apartamento)}</span></span>
           <span class="p-valor${cancelado ? " cancelado" : ""}">${cancelado ? `<span class="p-sinal p-alerta">Cancelado</span> ` : ""}<b>${dinheiro(p.total)}</b><i class="p-seta" aria-hidden="true"></i></span>
         </button>
-        ${aberto ? `<div class="p-escolhas">${copos.map(htmlEscolha).join("")}</div><p class="p-hist-info">${info}</p>` : ""}
+        ${aberto ? `<div class="p-escolhas">${copos.map(htmlEscolha).join("")}${htmlExtras(p)}</div><p class="p-hist-info">${info}</p>` : ""}
       </div>`;
   }
 
@@ -1315,16 +1357,19 @@
   const contarCopos = (p, tamanho) =>
     coposDe(p).reduce((s, c) => s + (tamanho && c?.tamanho !== tamanho ? 0 : Math.max(1, Number(c?.qtd) || 1)), 0);
   const textoCopos = (p) =>
-    coposDe(p)
-      .map((c) => {
+    [
+      ...coposDe(p).map((c) => {
         const itens = (Array.isArray(c?.itens) ? c.itens : []).map(String).sort(porOrdemDoCardapio).map(nomeItem);
         return `${Math.max(1, Number(c?.qtd) || 1)}× ${nomeTamanho(c?.tamanho)}: ${itens.length ? itens.join(", ") : "só açaí"}`;
-      })
-      .join(" | ");
+      }),
+      ...extrasDe(p).map(textoExtra),
+    ].join(" | ");
+  const contarExtra = (p, id) => extrasDe(p).reduce((s, x) => s + (x?.id === id ? qtdExtra(x) : 0), 0);
 
   function linhasPlanilha(pedidos) {
     const tamanhos = L.tamanhos || [];
     const cabecalho = ["Código", "Data", "Hora", "Situação", "Nome", "Torre", "Apto", "Copos", ...tamanhos.map((t) => `Copos ${t.nome}`),
+      ...EXTRAS.map((e) => e.plural || e.nome),
       "Pedido", "Subtotal", "Cupom", "Desconto", "Total", "Taxa da maquininha", "Líquido", "Pagamento", "Troco para", "Observação", "Loja fechada", "Conferir"];
     const linha = (p) => {
       const esperado = valorNaoConfere(p);
@@ -1339,6 +1384,7 @@
         celula(p.apartamento),
         contarCopos(p),
         ...tamanhos.map((t) => contarCopos(p, t.id)),
+        ...EXTRAS.map((e) => contarExtra(p, e.id)),
         celula(textoCopos(p)),
         valorPlanilha(p.subtotal),
         celula(p.cupom),

@@ -21,6 +21,7 @@ Dê dois cliques em `index.html`. Ele abre no navegador e funciona sem instalar 
 | Preço dos copos | `tamanhos` |
 | Preço de cada fruta ou acompanhamento | `preco` dentro de `frutas` e `acompanhamentos` |
 | Combinações prontas ("clássicos") | `classicos` |
+| Outros produtos, fora do copo (pão de mel…) | `extras`: `nome`, `plural`, `preco` e, se quiser, `img` (foto quadrada) e `descricao` |
 
 Os preços usam ponto, não vírgula: `14.90`.
 
@@ -39,6 +40,7 @@ Para incluir uma fruta nova, copie uma linha de `frutas`, troque `id`, `nome`, `
 - **Aplicativo:** pelo menu do navegador, "Adicionar à tela inicial" cria o ícone da Ganath no celular (arquivo `manifest.webmanifest`).
 - **Código do pedido:** cada pedido ganha um código curto (ex.: `#K7QA`) que aparece no WhatsApp e no painel.
 - **Cupom de desconto:** o cliente digita o cupom na sacola, e o site confere no banco antes de dar o desconto.
+- **Para acompanhar (pão de mel):** logo depois do montador, a pessoa escolhe quantos quer e toca em "Adicionar". Na sacola, quem já tem açaí vê a sugestão "Para acompanhar: Pão de mel" com um botão para adicionar. Dá para pedir só pão de mel, sem açaí. Na mensagem do WhatsApp aparece como "*3x Pão de mel* - R$ 19,50".
 - **Esgotados:** o que vocês marcam como esgotado no painel fica cinza no site, com "Esgotado" no lugar do preço, e não dá para escolher. Os clássicos que levam esse item ficam desligados. Se o item estava no copo que a pessoa montava, ele sai, e ela é avisada. Se já estava na sacola, o copo mostra "Morango esgotou agora" com o botão "Tirar do copo", e o pedido só vai depois disso.
 
 ## Painel de pedidos
@@ -64,7 +66,8 @@ Endereço: **https://ganath.vercel.app/painel/** (no computador e no celular, co
   - O banco confere pela torre e pelo apartamento, entendendo "Torre 2 / Apto 34" e "2 / 034" como o mesmo lugar. O celular também lembra.
   - Pedido cancelado devolve o cupom para aquele apartamento.
   - Desmarque a caixinha para o cupom poder ser repetido.
-- **Esgotados:** a aba mostra todas as frutas e complementos. Toque no que acabou: fica vermelho, "Esgotado", e some do site em até 30 segundos (na hora para quem abre a sacola). Toque de novo quando chegar. "Chegou tudo" volta tudo de uma vez.
+- **Pão de mel nos pedidos:** a linha mostra "1 copo + 3 pães de mel". Ao abrir, aparece em "Para acompanhar". Na Montagem, vem o lembrete "Separar também: 3 pães de mel". A planilha tem uma coluna com a quantidade.
+- **Esgotados:** a aba mostra todas as frutas e complementos, e o pão de mel em "Para acompanhar". Toque no que acabou: fica vermelho, "Esgotado", e some do site em até 30 segundos (na hora para quem abre a sacola). Toque de novo quando chegar. "Chegou tudo" volta tudo de uma vez.
   - O número vermelho na aba lembra quantos itens estão fora.
   - Ao abrir a loja, o painel lembra o que ainda está marcado como esgotado.
 - **Caixa:** é onde vocês anotam as compras e veem se estão no azul ou no vermelho.

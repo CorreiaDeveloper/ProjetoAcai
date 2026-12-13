@@ -757,7 +757,7 @@ h2 {
   color: var(--ninho-2);
   font-size: 0.9375rem;
   font-weight: 700;
-  white-space: nowrap;
+  text-wrap: balance; /* "2 copos + 3 pães de mel" pode quebrar linha */
 }
 
 /* o que o cliente escolheu (aparece embaixo da linha) */
@@ -1051,6 +1051,14 @@ h2 {
   background: rgb(224 184 102 / 0.1);
   overflow-wrap: anywhere;
 }
+/* pão de mel e outros que vão junto do pedido, fora do copo */
+.p-separar {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--lilas);
+  border-radius: 0 10px 10px 0;
+  background: rgb(201 167 255 / 0.1);
+}
 /* pagamento e valor (na linha aberta, ao lado das escolhas) */
 .p-escolha.p-pagar {
   flex: 1 1 220px;
@@ -1198,6 +1206,13 @@ h2 {
   transition:
     filter 0.2s,
     opacity 0.2s;
+}
+.p-item-desenho {
+  display: grid;
+  place-items: center;
+}
+.p-item-desenho svg {
+  width: 72%;
 }
 .p-item-textos {
   display: grid;

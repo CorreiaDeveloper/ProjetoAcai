@@ -122,6 +122,12 @@
       </form>
     </section>
 
+    <!-- Outros produtos (pão de mel…), vendidos à parte do copo. Vêm de "extras" no js/config.js -->
+    <section class="doces" id="doces" aria-labelledby="titulo-doces" data-doces hidden>
+      <h2 id="titulo-doces">Para acompanhar</h2>
+      <div class="doces-lista" data-doces-lista></div>
+    </section>
+
     <section class="vitrine" aria-labelledby="titulo-vitrine">
       <img class="vitrine-foto" src="img/copo.webp" width="1600" height="914" loading="lazy"
            alt="Copo de açaí com morango, banana, kiwi e granola, com leite condensado escorrendo pela borda">
@@ -169,6 +175,7 @@
 
       <div data-sacola-cheia hidden>
         <ul class="pedido-lista" data-pedido-lista></ul>
+        <div class="sugestao-doce" data-sugestao-doce hidden></div>
         <button class="btn-texto" type="button" data-montar-outro>+ Montar outro copo</button>
 
         <form class="checkout" id="checkout" data-checkout novalidate>
