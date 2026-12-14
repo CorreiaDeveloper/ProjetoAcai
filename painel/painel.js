@@ -734,6 +734,16 @@
   const TAXAS = L.taxas || {};
   const taxaDe = (p) => (p.status === "cancelado" ? 0 : Math.round(Number(p.total || 0) * (Number(TAXAS[p.pagamento]) || 0)) / 100);
 
+  // Repasse dos produtos de fora (js/config.js → extras, campo "caixa"): do pão de mel de R$ 6,50,
+  // R$ 2,00 fica para a Ganath e R$ 4,50 é de quem faz. Pedido cancelado não tem repasse.
+  const repasseUnidade = (e) => (e && e.caixa != null && Number.isFinite(Number(e.caixa)) ? Math.max(0, Number(e.preco || 0) - Number(e.caixa)) : 0);
+  const COM_REPASSE = EXTRAS.filter((e) => repasseUnidade(e) > 0);
+  const NOME_REPASSE = COM_REPASSE.map((e) => e.nome.charAt(0).toLowerCase() + e.nome.slice(1)).join(", "); // "pão de mel"
+  const repasseDe = (p) =>
+    p.status === "cancelado" ? 0 : Math.round(extrasDe(p).reduce((s, x) => s + repasseUnidade(EXTRA[x?.id]) * qtdExtra(x), 0) * 100) / 100;
+  // O que fica para a Ganath: total − taxa da maquininha − repasse
+  const liquidoPedido = (p) => Number(p.total || 0) - taxaDe(p) - repasseDe(p);
+
   function textoPagamento(p) {
     if (!p.pagamento) return "Combinar no WhatsApp";
     if (p.troco) {
@@ -1225,10 +1235,12 @@
     const validos = historico.filter((p) => p.status !== "cancelado");
     const soma = validos.reduce((s, p) => s + Number(p.total || 0), 0);
     const taxa = validos.reduce((s, p) => s + taxaDe(p), 0);
+    const repasse = validos.reduce((s, p) => s + repasseDe(p), 0);
+    const tirou = [taxa > 0 ? `${dinheiro(taxa)} de taxa da maquininha` : "", repasse > 0 ? `${dinheiro(repasse)} de repasse do ${esc(NOME_REPASSE)}` : ""].filter(Boolean);
     const cancelados = historico.length - validos.length;
     $("[data-resumo-historico]").innerHTML = validos.length
-      ? `${validos.length} ${validos.length === 1 ? "pedido" : "pedidos"} · <strong>${dinheiro(soma - taxa)}</strong>${
-          taxa > 0 ? ` <span class="p-nada">(vendido ${dinheiro(soma)} − ${dinheiro(taxa)} de taxa da maquininha)</span>` : ""
+      ? `${validos.length} ${validos.length === 1 ? "pedido" : "pedidos"} · <strong>${dinheiro(soma - taxa - repasse)}</strong>${
+          tirou.length ? ` <span class="p-nada">(vendido ${dinheiro(soma)} − ${tirou.join(" − ")})</span>` : ""
         }${cancelados ? ` <span class="p-nada">· sem contar ${cancelados} cancelado${cancelados > 1 ? "s" : ""}</span>` : ""}`
       : "";
     $("[data-lista-historico]").innerHTML = historico.length
@@ -1244,7 +1256,8 @@
       `<span><b>Situação:</b> ${esc(NOME_STATUS[p.status] || p.status)}${ATIVOS.includes(p.status) ? "" : ` às ${horaSP(p.atualizado_em)}`}</span>`,
       sinalValor(p, "p-sinal"),
       htmlPagamentoHist(p),
-      taxaDe(p) > 0 ? `<span><b>Taxa da maquininha:</b> − ${dinheiro(taxaDe(p))} (sobra ${dinheiro(Number(p.total) - taxaDe(p))})</span>` : "",
+      taxaDe(p) > 0 ? `<span><b>Taxa da maquininha:</b> − ${dinheiro(taxaDe(p))}${repasseDe(p) > 0 ? "" : ` (sobra ${dinheiro(liquidoPedido(p))})`}</span>` : "",
+      repasseDe(p) > 0 ? `<span><b>Repasse (${esc(NOME_REPASSE)}):</b> − ${dinheiro(repasseDe(p))} (sobra ${dinheiro(liquidoPedido(p))})</span>` : "",
       Number(p.desconto) > 0 ? `<span><b>Cupom ${esc(p.cupom || "")}:</b> − ${dinheiro(p.desconto)}</span>` : "",
       p.observacoes ? `<span><b>Obs.:</b> ${esc(p.observacoes)}</span>` : "",
     ].join("");
@@ -1370,7 +1383,9 @@
     const tamanhos = L.tamanhos || [];
     const cabecalho = ["Código", "Data", "Hora", "Situação", "Nome", "Torre", "Apto", "Copos", ...tamanhos.map((t) => `Copos ${t.nome}`),
       ...EXTRAS.map((e) => e.plural || e.nome),
-      "Pedido", "Subtotal", "Cupom", "Desconto", "Total", "Taxa da maquininha", "Líquido", "Pagamento", "Troco para", "Observação", "Loja fechada", "Conferir"];
+      "Pedido", "Subtotal", "Cupom", "Desconto", "Total", "Taxa da maquininha",
+      ...(COM_REPASSE.length ? [`Repasse (${NOME_REPASSE})`] : []),
+      "Líquido", "Pagamento", "Troco para", "Observação", "Loja fechada", "Conferir"];
     const linha = (p) => {
       const esperado = valorNaoConfere(p);
       const conferir = [esperado !== null ? `valor: pelo cardápio daria ${valorPlanilha(esperado)}` : "", p.cupom_ok === false ? "cupom" : ""];
@@ -1391,8 +1406,9 @@
         valorPlanilha(p.desconto ?? 0),
         valorPlanilha(p.total),
         valorPlanilha(taxaDe(p)),
-        // o que entrou de verdade: total menos a taxa (cancelado = 0, então dá para somar a coluna direto)
-        valorPlanilha(p.status === "cancelado" ? 0 : Number(p.total || 0) - taxaDe(p)),
+        ...(COM_REPASSE.length ? [valorPlanilha(repasseDe(p))] : []),
+        // o que fica de verdade: total menos a taxa e o repasse (cancelado = 0, então dá para somar a coluna direto)
+        valorPlanilha(p.status === "cancelado" ? 0 : liquidoPedido(p)),
         celula(p.pagamento || "Combinar no WhatsApp"),
         valorPlanilha(p.troco),
         celula(p.observacoes),
@@ -1437,8 +1453,8 @@
 
   /* ============================================================
      CAIXA E GASTOS
-     - Fechamento do mês = vendas do mês (sem cancelados) − taxa da maquininha − gastos do mês.
-     - Em caixa = último valor contado (acerto) + pedidos ENTREGUES depois dele (sem a taxa)
+     - Fechamento do mês = vendas do mês (sem cancelados) − taxa da maquininha − repasse do pão de mel − gastos do mês.
+     - Em caixa = último valor contado (acerto) + pedidos ENTREGUES depois dele (sem a taxa e sem o repasse)
                   − gastos "do caixa" anotados depois dele.
      ============================================================ */
   let caixaDados = null; // { pedidos, gastos, acerto }
@@ -1467,8 +1483,7 @@
   const soMes = (chave) => fmtSoMes.format(dataDoMes(chave));
   const diaLongo = (dia) => maiuscula(fmtDiaLongo.format(new Date(meioDia(dia))));
   const diaCurto = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
-  const liquidoPedido = (p) => Number(p.total || 0) - taxaDe(p);
-  const somar = (lista, f) => centavos(lista.reduce((s, x) => s + f(x), 0));
+  const somar =(lista, f) => centavos(lista.reduce((s, x) => s + f(x), 0));
   const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
   // "Açaí 5 L" e "acai 5 l" são o mesmo produto
   const chaveProduto = (nome) =>
@@ -1497,7 +1512,7 @@
     carregandoCaixa = true;
     try {
       const [todosPedidos, gastos, acertos] = await Promise.all([
-        buscarTudo("pedidos", "id, status, total, pagamento, criado_em, atualizado_em"),
+        buscarTudo("pedidos", "id, status, total, pagamento, extras, criado_em, atualizado_em"),
         buscarTudo("gastos"),
         sb
           .from("caixa_acertos")
@@ -1577,9 +1592,10 @@
     const desde = new Date(acerto.criado_em).getTime();
     const entregues = todos.filter((p) => p.status === "entregue" && new Date(p.atualizado_em).getTime() > desde);
     const doCaixa = gastos.filter((g) => g.pago_com === "caixa" && new Date(g.criado_em).getTime() > desde);
-    const entrou = somar(entregues, liquidoPedido);
+    const entrou = somar(entregues, (p) => Number(p.total || 0) - taxaDe(p));
+    const repasse = somar(entregues, repasseDe);
     const saiu = somar(doCaixa, (g) => Number(g.valor));
-    const agora = centavos(Number(acerto.valor) + entrou - saiu);
+    const agora = centavos(Number(acerto.valor) + entrou - repasse - saiu);
     valor.textContent = dinheiroSinal(agora);
     valor.className = `p-saldo-valor${agora < 0 ? " negativo" : ""}`;
     comecar.hidden = true;
@@ -1588,6 +1604,7 @@
     $("[data-caixa-conta]").innerHTML = `
       <div><dt>Contado em ${diaSP(acerto.criado_em)}, ${horaSP(acerto.criado_em)}</dt><dd>${dinheiro(acerto.valor)}</dd></div>
       <div><dt>${plural(entregues.length, "pedido entregue", "pedidos entregues")} depois</dt><dd class="p-entrou">+ ${dinheiro(entrou)}</dd></div>
+      ${repasse > 0 ? `<div><dt>Repasse (${esc(NOME_REPASSE)})</dt><dd class="p-saiu">− ${dinheiro(repasse)}</dd></div>` : ""}
       <div><dt>${plural(doCaixa.length, "gasto pago", "gastos pagos")} com o caixa depois</dt><dd class="p-saiu">− ${dinheiro(saiu)}</dd></div>`;
   }
 
@@ -1595,8 +1612,14 @@
   function renderRecibo(pedMes, gasMes, ateHoje) {
     const vendas = somar(pedMes, (p) => Number(p.total || 0));
     const taxas = somar(pedMes, taxaDe);
+    const repasses = somar(pedMes, repasseDe);
+    // "13 pães de mel"
+    const unidades = COM_REPASSE.map((e) => ({ id: e.id, qtd: pedMes.reduce((s, p) => s + contarExtra(p, e.id), 0) }))
+      .filter((x) => x.qtd > 0)
+      .map(textoExtra)
+      .join(", ");
     const gasto = somar(gasMes, (g) => Number(g.valor));
-    const resultado = centavos(vendas - taxas - gasto);
+    const resultado = centavos(vendas - taxas - repasses - gasto);
     const estado = resultado < 0 ? "negativo" : resultado > 0 ? "positivo" : "";
     const frase =
       resultado < 0
@@ -1613,6 +1636,7 @@
         <dl class="p-recibo-linhas">
           <div><dt>Vendas <small>${plural(pedMes.length, "pedido", "pedidos")}</small></dt><dd>${valorRecibo(vendas)}</dd></div>
           ${taxas > 0 ? `<div><dt>Taxa da maquininha</dt><dd>− ${valorRecibo(taxas)}</dd></div>` : ""}
+          ${repasses > 0 ? `<div><dt>Repasse <small>${esc(unidades)}</small></dt><dd>− ${valorRecibo(repasses)}</dd></div>` : ""}
           <div><dt>Gastos <small>${plural(gasMes.length, "item", "itens")}</small></dt><dd>− ${valorRecibo(gasto)}</dd></div>
         </dl>
         <div class="p-recibo-total ${estado}"><span>Resultado</span><strong>${dinheiroSinal(resultado)}</strong></div>

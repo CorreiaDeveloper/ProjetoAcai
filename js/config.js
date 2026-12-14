@@ -68,9 +68,11 @@ window.LOJA = {
 
   // Outros produtos, vendidos à parte do copo (aparecem em "Para acompanhar").
   // "plural" é como fica com 2 ou mais. "img" (opcional) é uma foto quadrada em img/.
+  // "caixa" (opcional): quanto de cada um fica para a Ganath. O resto é repasse para quem faz
+  // (pão de mel: 6,50 − 2,00 = 4,50 de repasse). O painel tira o repasse do Caixa, do Histórico e da planilha.
   // Para tirar um produto do site, apague a linha dele.
   extras: [
-    { id: "pao-de-mel", nome: "Pão de mel", plural: "Pães de mel", preco: 6.5 },
+    { id: "pao-de-mel", nome: "Pão de mel", plural: "Pães de mel", preco: 6.5, caixa: 2 },
   ],
 
   // Combinações prontas (um toque e o copo é montado).
